@@ -1,0 +1,38 @@
+{
+  "manifest_version": 3,
+  "name": "ApplyFlow — помощник для откликов",
+  "version": "1.2.0",
+  "description": "Поиск по ролям и письма по выбранному резюме на hh.",
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://hh.ru/*",
+        "https://*.hh.ru/*",
+        "https://rabota.by/*",
+        "https://*.rabota.by/*"
+      ],
+      "js": [
+        "extract.js",
+        "content.js"
+      ],
+      "css": [
+        "content.css"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "options_page": "options.html",
+  "action": {
+    "default_title": "Настроить ApplyFlow"
+  },
+  "optional_host_permissions": [
+    "https://*/*"
+  ]
+}
