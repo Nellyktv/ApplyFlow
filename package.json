@@ -24,7 +24,8 @@
     "test:flows": "node --experimental-strip-types test/browser/flows.ts",
     "test:matrix": "node --experimental-strip-types test/browser/matrix.ts",
     "start:account": "node --experimental-strip-types server/start.ts",
-    "test:account": "node --experimental-strip-types --test test/account.integration.ts"
+    "test:account": "node --experimental-strip-types --test test/account.integration.ts",
+    "test:account-ui": "node --experimental-strip-types test/browser/account.ts"
   },
   "dependencies": {
     "@fastify/cookie": "11.1.5",

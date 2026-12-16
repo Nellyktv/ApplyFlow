@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "ApplyFlow — помощник для откликов",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "description": "Поиск по ролям и письма по выбранному резюме на hh.",
   "background": {
     "service_worker": "background.js",

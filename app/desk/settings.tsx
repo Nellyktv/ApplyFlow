@@ -1,9 +1,13 @@
-import { type Workspace } from "../model";
+import { useState } from "react";
+import { accountRequest, previousAccount } from "../account";
+import { FileButton } from "./parts";
+import { workspaceSchema, type Workspace } from "../model";
 import { download, providers } from "../services";
 import { type DeskState } from "./state";
 import { Download } from "lucide-react";
 
 export function Settings({ desk }: { desk: DeskState }) {
+  const [deleting, setDeleting] = useState(false);
   const { demo, w, access, setAccess, patch } = desk;
   return (
     <>
@@ -134,13 +138,118 @@ export function Settings({ desk }: { desk: DeskState }) {
               Отключить Telegram
             </button>
           </div>
-          <button
-            className="secondary"
-            onClick={() => download("applyflow.json", w)}
-          >
-            <Download />
-            Скачать данные кабинета
-          </button>
+          <div className="panel">
+            <h3>Данные кабинета</h3>
+            <p>
+              Для переноса из{" "}
+              <a href={previousAccount} target="_blank" rel="noreferrer">
+                прежнего кабинета
+              </a>{" "}
+              скачайте там данные в разделе «Интеграции». Загрузите файл здесь и
+              проверьте его перед сохранением.
+            </p>
+            <div className="line">
+              <button
+                className="secondary"
+                onClick={() => download("applyflow.json", w)}
+              >
+                <Download />
+                Скачать данные кабинета
+              </button>
+              <FileButton
+                label="Загрузить копию"
+                accept=".json"
+                onFile={(file) =>
+                  void desk.run(async () => {
+                    if (file.size > 3000000)
+                      throw Error("Копия слишком большая.");
+                    const input = workspaceSchema.safeParse(
+                      await file
+                        .text()
+                        .then((text) => JSON.parse(text))
+                        .catch(() => null),
+                    );
+                    if (
+                      !input.success ||
+                      !input.data.facts.trim() ||
+                      !input.data.role.trim() ||
+                      new TextEncoder().encode(JSON.stringify(input.data))
+                        .length > 949900
+                    )
+                      throw Error(
+                        "Нужна полная копия кабинета ApplyFlow с заполненным профилем.",
+                      );
+                    if (
+                      !confirm(
+                        "Заменить текущий профиль и вакансии данными из файла? Для записи в базу потребуется нажать «Сохранить».",
+                      )
+                    )
+                      return;
+                    desk.patch(input.data);
+                    desk.setId(input.data.jobs[0]?.id ?? "");
+                    desk.setAnswer("");
+                    desk.setAnalysis("");
+                    desk.navigate(3);
+                    desk.notify(
+                      "Копия загружена. Проверьте данные и сохраните профиль.",
+                    );
+                  })
+                }
+              />
+            </div>
+          </div>
+          {desk.logout === "/api/logout" && (
+            <div className="panel">
+              <h3>Аккаунт</h3>
+              {deleting ? (
+                <form
+                  className="account"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const password = String(
+                      new FormData(e.currentTarget).get("password"),
+                    );
+                    if (
+                      !confirm(
+                        "Навсегда удалить аккаунт, резюме, вакансии и заметки?",
+                      )
+                    )
+                      return;
+                    void desk.run(async () => {
+                      await accountRequest("delete-account", { password });
+                      desk.exit();
+                    });
+                  }}
+                >
+                  <label>
+                    Подтвердите пароль
+                    <input
+                      required
+                      type="password"
+                      autoComplete="current-password"
+                      name="password"
+                    />
+                  </label>
+                  <div className="line">
+                    <button
+                      className="danger"
+                      disabled={desk.busy}
+                      type="submit"
+                    >
+                      Удалить навсегда
+                    </button>
+                    <button type="button" onClick={() => setDeleting(false)}>
+                      Отмена
+                    </button>
+                  </div>
+                </form>
+              ) : (
+                <button className="danger" onClick={() => setDeleting(true)}>
+                  Удалить аккаунт
+                </button>
+              )}
+            </div>
+          )}
         </>
       )}
     </>

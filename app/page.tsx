@@ -23,6 +23,7 @@ import {
   CalendarDays,
 } from "lucide-react";
 import { samples, sample, Workspace } from "./model";
+import { Account } from "./account";
 import { Desk } from "./desk";
 
 import { Logo, tabs } from "./nav";
@@ -45,7 +46,7 @@ const faq = [
   ],
   [
     "Что сохраняется в кабинете?",
-    "При первом сохранении создаётся профиль с привязкой к аккаунту ChatGPT. Резюме, вакансии и заметки доступны при следующем входе. Ключи из кабинета хранятся в памяти открытой страницы. Расширение хранит свои настройки и ключи в профиле Chrome.",
+    "Личный кабинет привязан к вашему логину ApplyFlow. Резюме, вакансии и заметки доступны при следующем входе. Ключи из кабинета хранятся в памяти открытой страницы. Расширение хранит свои настройки и ключи в профиле Chrome.",
   ],
 ];
 const offline = false;
@@ -200,6 +201,7 @@ type Session = {
   workspace: Workspace;
 };
 export default function Page() {
+  const [auth, setAuth] = useState(false);
   const [dialog, setDialog] = useState(false),
     [mobile, setMobile] = useState(false),
     [target, setTarget] = useState(0);
@@ -219,7 +221,7 @@ export default function Page() {
     const account = document.querySelector<HTMLMetaElement>(
       'meta[name="applyflow-account"]',
     );
-    if (account?.content) {
+    if (account?.content && location.origin === account.dataset.landing) {
       window.location.assign(account.content);
       return;
     }
@@ -230,14 +232,18 @@ export default function Page() {
       const response = await fetch("/api/workspace", { cache: "no-store" });
       const data = (await response.json()) as Session & { login: string };
       if (response.status === 401) {
-        window.open(data.login, "_top");
+        if (data.login) window.open(data.login, "_top");
+        else setAuth(true);
         return;
       }
       if (!response.ok) throw Error();
+      setAuth(false);
+      history.replaceState(null, "", "/?account=1");
       setTarget(data.version ? 0 : 3);
       setSession(data);
       window.scrollTo(0, 0);
     } catch {
+      setAuth(false);
       setError(
         "Не удалось открыть кабинет. Проверьте соединение и повторите вход.",
       );
@@ -253,6 +259,7 @@ export default function Page() {
     function onKey(e: KeyboardEvent) {
       if (e.key === "Escape") {
         setDialog(false);
+        setAuth(false);
         setMobile(false);
       }
     }
@@ -263,13 +270,13 @@ export default function Page() {
     };
   }, [demo, login]);
   useEffect(() => {
-    if (dialog) {
+    if (dialog || auth) {
       document.body.style.overflow = "hidden";
       return () => {
         document.body.style.overflow = "";
       };
     }
-  }, [dialog]);
+  }, [dialog, auth]);
   if (session)
     return (
       <Desk
@@ -284,7 +291,7 @@ export default function Page() {
     );
   return (
     <main className="landing">
-      <div inert={dialog}>
+      <div inert={dialog || auth}>
         <div className="stage">
           <header>
             <Logo />
@@ -447,8 +454,8 @@ export default function Page() {
                 ],
                 [
                   Database,
-                  "Хранение · Worker и D1",
-                  "Вход через ChatGPT. Сервер разделяет профили по владельцам и проверяет версию перед сохранением.",
+                  "Кабинет · Node.js и PostgreSQL",
+                  "Fastify проверяет сессию. Drizzle сохраняет профиль владельца в PostgreSQL и отклоняет изменения из устаревшей вкладки.",
                 ],
                 [
                   Boxes,
@@ -458,7 +465,7 @@ export default function Page() {
                 [
                   Bot,
                   "Языковые модели",
-                  "Из браузера запрос идёт напрямую выбранному провайдеру. Можно скопировать промпт в свой AI-чат.",
+                  "Расширение сначала ищет цитаты в резюме, затем просит модель написать письмо. В кабинете можно сверить числа и навыки из черновика с исходным текстом.",
                 ],
               ] as const
             ).map(([Icon, title, text]) => (
@@ -534,6 +541,15 @@ export default function Page() {
           <a href="#architecture">Архитектура</a>
         </footer>
       </div>
+      {auth && (
+        <Account
+          close={() => {
+            setAuth(false);
+            history.replaceState(null, "", "/");
+          }}
+          ready={login}
+        />
+      )}
       {dialog && (
         <div className="overlay" onClick={() => setDialog(false)}>
           <div

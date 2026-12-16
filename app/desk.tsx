@@ -1,5 +1,6 @@
 "use client";
 import { ChevronLeft, LogOut, Menu } from "lucide-react";
+import { accountRequest } from "./account";
 import { Logo, tabs } from "./nav";
 import { useDesk, type Initial } from "./desk/state";
 import { Overview } from "./desk/overview";
@@ -85,9 +86,30 @@ export function Desk({
                     ? "Сохранить"
                     : "Сохранено"}
               </button>
-              <a title="Выйти из аккаунта" href={logout} target="_top">
-                <LogOut />
-              </a>
+              {logout === "/api/logout" ? (
+                <button
+                  aria-label="Выйти из аккаунта"
+                  title="Выйти из аккаунта"
+                  disabled={busy}
+                  onClick={() => {
+                    if (
+                      changed &&
+                      !confirm("Выйти и потерять несохранённые изменения?")
+                    )
+                      return;
+                    void desk.run(async () => {
+                      await accountRequest("logout");
+                      exit();
+                    });
+                  }}
+                >
+                  <LogOut />
+                </button>
+              ) : (
+                <a title="Выйти из аккаунта" href={logout} target="_top">
+                  <LogOut />
+                </a>
+              )}
             </>
           )}
         </div>

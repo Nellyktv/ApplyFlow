@@ -49,7 +49,10 @@ export const pickEvidence = (raw: string, facts: string): Evidence[] => {
     String(s || "")
       .toLowerCase()
       .replace(/ё/g, "е")
-      .replace(/[^\p{L}\p{N}]+/gu, " ")
+      .replace(/(\d),(?=\d)/g, "$1.")
+      .replace(/[^\p{L}\p{N}+#.%]+/gu, " ")
+      .replace(/\.(?= |$)/g, " ")
+      .replace(/ +/g, " ")
       .trim();
   let pairs: unknown;
   try {
@@ -70,7 +73,11 @@ export const pickEvidence = (raw: string, facts: string): Evidence[] => {
     )
       continue;
     const evidence = squash(pair.evidence);
-    if (evidence.split(" ").length < 3 || !source.includes(evidence)) continue;
+    if (
+      evidence.split(" ").length < 3 ||
+      !(" " + source + " ").includes(" " + evidence + " ")
+    )
+      continue;
     matches.push({ requirement: pair.requirement, evidence: pair.evidence });
     if (matches.length === 3) break;
   }

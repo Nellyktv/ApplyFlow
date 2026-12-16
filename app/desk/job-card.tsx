@@ -2,6 +2,7 @@ import { steps, promptFor } from "../model";
 import { download, providers } from "../services";
 import { letterTask, cvTask } from "./tasks";
 import { type DeskState } from "./state";
+import { Evidence } from "./evidence";
 import { SkillTags } from "./parts";
 import { Copy, Download, FileText, Send, Sparkles } from "lucide-react";
 
@@ -143,6 +144,7 @@ export function JobModal({ desk }: { desk: DeskState }) {
           </div>
         </div>
       ))}
+      {canWrite && <Evidence facts={w.facts} job={job} />}
       <label>
         Заметки или причина отказа
         <textarea

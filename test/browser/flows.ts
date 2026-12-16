@@ -36,6 +36,14 @@ for (const [name, engine] of Object.entries({ chromium, webkit, firefox })) {
     await click("Промпт");
     await click("К вакансии");
     assert.ok(await page.locator(".editor").first().isVisible());
+    await page
+      .locator(".editor textarea")
+      .first()
+      .fill("Внедрил GraphQL и сократил время на 42%.");
+    await page.locator(".evidence summary").click();
+    const warning = await page.locator(".evidence .warning").innerText();
+    assert.ok(warning.includes("42%") && warning.includes("GraphQL"));
+    assert.ok((await page.locator(".evidence blockquote").count()) > 0);
     await click("Интервью");
     await page
       .locator(".reply")

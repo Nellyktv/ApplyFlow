@@ -1373,3 +1373,77 @@ progress {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
+
+.account {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  overflow-wrap: anywhere;
+}
+.account h2,
+.account p {
+  margin: 0;
+}
+.account label {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+}
+.account input {
+  min-width: 0;
+  font-size: 16px;
+}
+.account small {
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+.account a,
+.desk .panel p a {
+  color: var(--accent);
+  text-decoration: underline;
+}
+.account [role="alert"] {
+  color: #a72646;
+}
+.modal.account .primary {
+  width: 100%;
+  transform: none;
+}
+.modal.account small:not(.desk small) {
+  display: block;
+}
+.desk details.evidence {
+  background: #f7f6ff;
+  padding: 0 16px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  font-size: 14px;
+}
+.evidence summary {
+  font-size: 15px;
+  padding: 14px 0;
+  color: #4a2dc4;
+}
+.evidence summary em {
+  margin: 0;
+  background: #fff0dd;
+  color: #8a4610;
+}
+.evidence blockquote {
+  margin: 14px 0;
+  border-left: 3px solid #aa9aff;
+  padding-left: 12px;
+  max-height: 180px;
+  overflow: auto;
+}
+.evidence b {
+  display: block;
+  margin-bottom: 4px;
+}
+.evidence small {
+  display: block;
+  margin: 12px 0;
+}
+.evidence .warning {
+  color: #853912;
+}
