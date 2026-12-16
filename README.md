@@ -84,7 +84,7 @@ ApplyFlow сравнивает список навыков из карточки
 
 ## Публикация на Render
 
-[Публичный сайт](https://applyflow-apws.onrender.com/) работает как Render Static Site. После пуша в `main` Render собирает лендинг, демо, PDF и архив расширения из этого репозитория. Демо работает в браузере без входа. Кнопка «Войти» открывает [кабинет на ChatGPT Sites](https://applyflow-career.crispshore2050.chatgpt.site/?account=1). Авторизация и база D1 остаются на Sites. Изменения кабинета на Sites публикуются отдельно.
+[Публичный сайт](https://applyflow-apws.onrender.com/) работает как Render Static Site. Render собирает лендинг, демо, PDF и архив расширения из ветки `main`. После пуша проверьте хеш коммита в разделе Deploys. Если сборка не запустилась, выберите Manual Deploy → Deploy latest commit. Демо работает в браузере без входа. Кнопка «Войти» открывает [кабинет на ChatGPT Sites](https://applyflow-career.crispshore2050.chatgpt.site/?account=1). Авторизация и база D1 остаются на Sites. Изменения кабинета на Sites публикуются отдельно.
 
 Для повторной сборки выберите Node.js 22.23 и укажите каталог публикации `dist/render`. На Render установите `SKIP_INSTALL_DEPS=true`, чтобы установка выполнялась один раз. Команда сборки работает из корня репозитория.
 
