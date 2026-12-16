@@ -65,8 +65,11 @@ export async function makeApi(
         : 500;
     if (status >= 500) {
       // Only a short error code is logged. SQL parameters and cookies stay private.
+      const failure = err instanceof Error && err.cause ? err.cause : err;
       const code =
-        err instanceof Error && "code" in err ? String(err.code) : "";
+        failure instanceof Error && "code" in failure
+          ? String(failure.code)
+          : "";
       console.error(
         "API request failed",
         /^[A-Z_0-9]{2,48}$/.test(code) ? code : "UNKNOWN",
@@ -110,6 +113,14 @@ export async function makeApi(
     return session?.id;
   }
   app.get("/healthz", async () => ({ status: "ok" }));
+  app.get(
+    "/api/ready",
+    { config: { rateLimit: { max: 6, timeWindow: "1 minute" } } },
+    async () => {
+      await db.select({ version: users.version }).from(users).limit(0);
+      return { status: "ok" };
+    },
+  );
   for (const action of ["register", "login"] as const) {
     app.post("/api/" + action, authLimit, async (req, reply) => {
       const result = credentials.safeParse(req.body);
@@ -136,13 +147,11 @@ export async function makeApi(
       }
       const token = randomBytes(32).toString("hex");
       await db.delete(sessions).where(lt(sessions.expires, new Date()));
-      await db
-        .insert(sessions)
-        .values({
-          digest: digest(token),
-          userId: id,
-          expires: new Date(Date.now() + ttl * 1000),
-        });
+      await db.insert(sessions).values({
+        digest: digest(token),
+        userId: id,
+        expires: new Date(Date.now() + ttl * 1000),
+      });
       return reply
         .setCookie(name, token, { ...cookieOptions, maxAge: ttl })
         .send({ ok: true });
