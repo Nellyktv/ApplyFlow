@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   Download,
   Play,
@@ -11,10 +11,7 @@ import {
   FileText,
   Send,
   BriefcaseBusiness,
-  LayoutGrid,
   Bot,
-  ChartNoAxesColumn,
-  Settings2,
   ChevronDown,
   Plus,
   Menu,
@@ -209,14 +206,21 @@ export default function Page() {
   const [session, setSession] = useState<Session | null>(null),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
-  function demo(tab = 0) {
+  const demo = useCallback((tab = 0) => {
     setTarget(tab);
     setMobile(false);
     setDialog(true);
-  }
-  async function login() {
+  }, []);
+  const login = useCallback(async () => {
     if (offline) {
       demo();
+      return;
+    }
+    const account = document.querySelector<HTMLMetaElement>(
+      'meta[name="applyflow-account"]',
+    );
+    if (account?.content) {
+      window.location.assign(account.content);
       return;
     }
     setBusy(true);
@@ -240,10 +244,12 @@ export default function Page() {
     } finally {
       setBusy(false);
     }
-  }
+  }, [demo]);
   useEffect(() => {
-    if (new URLSearchParams(location.search).has("account")) void login();
-    if (location.hash === "#demo") demo();
+    const frame = requestAnimationFrame(() => {
+      if (new URLSearchParams(location.search).has("account")) void login();
+      else if (location.hash === "#demo") demo();
+    });
     function onKey(e: KeyboardEvent) {
       if (e.key === "Escape") {
         setDialog(false);
@@ -251,8 +257,11 @@ export default function Page() {
       }
     }
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [demo, login]);
   useEffect(() => {
     if (dialog) {
       document.body.style.overflow = "hidden";
