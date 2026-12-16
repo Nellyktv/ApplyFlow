@@ -1447,3 +1447,22 @@ progress {
 .evidence .warning {
   color: #853912;
 }
+
+.recovery {
+  overflow-wrap: anywhere;
+}
+.recovery input {
+  min-width: 0;
+  max-width: 100%;
+  font-size: 16px;
+}
+.recovery [role="alert"] {
+  color: #a72646;
+}
+.account [role="status"],
+.recovery [role="status"] {
+  background: #f3f1ff;
+  color: #3e347b;
+  padding: 12px 14px;
+  border-radius: 12px;
+}

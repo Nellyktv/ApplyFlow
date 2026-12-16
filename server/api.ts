@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { hash, verify } from "@node-rs/argon2";
 import Fastify, { type FastifyRequest } from "fastify";
 import cookie from "@fastify/cookie";
@@ -9,7 +9,10 @@ import { blank, workspaceSchema } from "../app/model.ts";
 import { users, sessions } from "./schema.ts";
 import type { connect } from "./database.ts";
 
-const password = z.string().min(12).max(128);
+import { digest, options, password } from "./password.ts";
+import { recoveryRoutes } from "./recovery.ts";
+import type { SendMail } from "./mail.ts";
+
 const credentials = z
   .object({
     login: z
@@ -27,13 +30,11 @@ const save = z
   })
   .strict();
 const ttl = 7 * 86400;
-const digest = (token: string) =>
-  createHash("sha256").update(token).digest("hex");
-const options = { memoryCost: 19456, timeCost: 2, parallelism: 1 };
 
 export async function makeApi(
   db: ReturnType<typeof connect>["db"],
   origin: string,
+  send?: SendMail,
 ) {
   const secure = origin.startsWith("https://");
   const name = secure ? "__Host-applyflow" : "applyflow-local";
@@ -112,12 +113,22 @@ export async function makeApi(
       );
     return session?.id;
   }
+  recoveryRoutes(app, db, origin, identify, send);
+  const recoveryAvailable = Boolean(send);
+  app.get("/api/recovery", async () => ({ recoveryAvailable }));
   app.get("/healthz", async () => ({ status: "ok" }));
   app.get(
     "/api/ready",
     { config: { rateLimit: { max: 6, timeWindow: "1 minute" } } },
     async () => {
-      await db.select({ version: users.version }).from(users).limit(0);
+      await db
+        .select({
+          version: users.version,
+          email: users.email,
+          expires: users.resetExpires,
+        })
+        .from(users)
+        .limit(0);
       return { status: "ok" };
     },
   );
@@ -127,8 +138,9 @@ export async function makeApi(
       if (!result.success) return reply.code(400).send({});
       const { login, password } = result.data;
       let id: string;
+      let passwordHash: string;
       if (action === "register") {
-        const passwordHash = await hash(password, options);
+        passwordHash = await hash(password, options);
         const [created] = await db
           .insert(users)
           .values({ login, passwordHash })
@@ -144,14 +156,27 @@ export async function makeApi(
         const ok = await verify(found?.passwordHash ?? dummy, password);
         if (!ok || !found) return reply.code(401).send({});
         id = found.id;
+        passwordHash = found.passwordHash;
       }
       const token = randomBytes(32).toString("hex");
       await db.delete(sessions).where(lt(sessions.expires, new Date()));
-      await db.insert(sessions).values({
-        digest: digest(token),
-        userId: id,
-        expires: new Date(Date.now() + ttl * 1000),
+      // Serialize session creation with resets, including a login that
+      // started verifying the old password before the reset committed.
+      const active = await db.transaction(async (tx) => {
+        const [current] = await tx
+          .select({ id: users.id })
+          .from(users)
+          .where(and(eq(users.id, id), eq(users.passwordHash, passwordHash)))
+          .for("update");
+        if (!current) return false;
+        await tx.insert(sessions).values({
+          digest: digest(token),
+          userId: id,
+          expires: new Date(Date.now() + ttl * 1000),
+        });
+        return true;
       });
+      if (!active) return reply.code(401).send({});
       return reply
         .setCookie(name, token, { ...cookieOptions, maxAge: ttl })
         .send({ ok: true });
@@ -173,15 +198,21 @@ export async function makeApi(
       .where(eq(users.id, id));
     if (!user || !(await verify(user.passwordHash, input.data.password)))
       return reply.code(401).send({});
-    await db.delete(users).where(eq(users.id, id));
+    await db
+      .delete(users)
+      .where(and(eq(users.id, id), eq(users.passwordHash, user.passwordHash)));
     return reply.clearCookie(name, cookieOptions).send({ ok: true });
   });
   app.get("/api/workspace", async (req, reply) => {
     const id = await identify(req);
-    if (!id) return reply.code(401).send({});
+    if (!id) return reply.code(401).send({ recoveryAvailable });
     const [row] = await db
       .select({
         name: users.login,
+        email: users.email,
+        pendingEmail: sql<
+          string | null
+        >`case when ${users.verifyExpires} > now() then ${users.pendingEmail} end`,
         workspace: users.workspace,
         version: users.version,
       })
@@ -190,6 +221,7 @@ export async function makeApi(
     if (!row) return reply.code(401).send({});
     return {
       ...row,
+      recoveryAvailable,
       workspace: row.workspace ?? blank(),
       logout: "/api/logout",
     };

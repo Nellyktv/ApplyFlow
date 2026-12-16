@@ -13,6 +13,12 @@ export const users = app.table("users", {
   id: uuid("id").defaultRandom().primaryKey(),
   login: text("login").unique().notNull(),
   passwordHash: text("password_hash").notNull(),
+  email: text("email"),
+  pendingEmail: text("pending_email"),
+  verifyDigest: text("verify_digest"),
+  verifyExpires: timestamp("verify_expires", { withTimezone: true }),
+  resetDigest: text("reset_digest"),
+  resetExpires: timestamp("reset_expires", { withTimezone: true }),
   workspace: jsonb("workspace").$type<Workspace>(),
   version: integer("version").default(0).notNull(),
 });

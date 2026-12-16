@@ -13,6 +13,9 @@ import { type Access, ask, providers } from "../services";
 import { letterTask, cvTask } from "./tasks";
 
 export type Initial = {
+  recoveryAvailable?: boolean;
+  email?: string | null;
+  pendingEmail?: string | null;
   name: string;
   logout: string;
   workspace: Workspace;
@@ -397,6 +400,9 @@ export function useDesk(initial: Initial, first: number, exit: () => void) {
       );
   }
   return {
+    recoveryAvailable: initial.recoveryAvailable,
+    email: initial.email,
+    pendingEmail: initial.pendingEmail,
     name: initial.name,
     logout: initial.logout,
     exit,

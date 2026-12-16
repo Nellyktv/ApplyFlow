@@ -47,3 +47,6 @@ yarn-error.log*
 # Assets generated from dependencies and TypeScript sources
 /public/pdf.worker.min.mjs
 /public/ApplyFlow-Chrome.zip
+
+# Local Supabase CLI metadata
+/supabase/.temp/

@@ -7,7 +7,10 @@ import { sample } from "../app/model.ts";
 
 test("Регистрация, изоляция, параллельные вкладки, выход и удаление", async (t) => {
   const url = process.env.TEST_DATABASE_URL;
-  assert.ok(url, "Use a separate test database with server/001.sql applied.");
+  assert.ok(
+    url,
+    "Use a separate test database with server/001.sql and server/002.sql applied.",
+  );
   const { db, sql } = connect(url);
   const origin = "https://applyflow.test";
   const api = await makeApi(db, origin);

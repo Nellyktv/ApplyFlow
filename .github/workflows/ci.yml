@@ -17,6 +17,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     services:
+      mailpit:
+        image: axllent/mailpit:v1.35.1
+        ports:
+          - "127.0.0.1:58427:8025"
       postgres:
         image: postgres:16
         env:
@@ -39,10 +43,16 @@ jobs:
       - run: npm run typecheck
       - run: npm run lint
       - run: npm test
-      - name: Check account isolation and version conflicts
+      - name: Check account isolation, password recovery and version conflicts
         env:
           TEST_DATABASE_URL: postgres://postgres:ci-only@127.0.0.1:5432/applyflow_test
         run: |
           psql "$TEST_DATABASE_URL" -v ON_ERROR_STOP=1 -f server/001.sql
+          psql "$TEST_DATABASE_URL" -v ON_ERROR_STOP=1 -f server/002.sql
           npm run test:account
       - run: npm run build:render
+      - run: npx playwright install --with-deps chromium --only-shell
+      - name: Recover an account using the Mailpit inbox
+        env:
+          TEST_DATABASE_URL: postgres://postgres:ci-only@127.0.0.1:5432/applyflow_test
+        run: npm run test:recovery

@@ -35,6 +35,19 @@ const loggedOut = async () => {
 let registered = false;
 try {
   await page.goto(origin + "/?account=1", { timeout: 90000 });
+  await click("Забыли пароль?");
+  const status = await page.request.get(origin + "/api/recovery");
+  assert.ok(status.ok());
+  const { recoveryAvailable } = await status.json();
+  if (recoveryAvailable)
+    await page.locator("form.account [name=email]").waitFor();
+  else {
+    await page
+      .getByText("Восстановление по почте временно недоступно.")
+      .waitFor();
+    assert.equal(await page.locator("form.account [name=email]").count(), 0);
+  }
+  await click("Вернуться ко входу");
   await click("Зарегистрироваться");
   await fill();
   await page.locator("[name=confirm]").fill(password);
@@ -63,13 +76,11 @@ try {
     .waitFor();
   await nav("Интеграции");
   page.on("dialog", (dialog) => dialog.accept());
-  await page
-    .locator('input[type="file"]')
-    .setInputFiles({
-      name: "applyflow.json",
-      mimeType: "application/json",
-      buffer: Buffer.from(JSON.stringify(sample(3))),
-    });
+  await page.locator('input[type="file"]').setInputFiles({
+    name: "applyflow.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(sample(3))),
+  });
   await page.getByPlaceholder("Например, инженер-технолог").waitFor();
   assert.equal(
     await page.getByPlaceholder("Например, инженер-технолог").inputValue(),
@@ -95,7 +106,7 @@ try {
     .waitFor();
   await nav("Интеграции");
   await click("Удалить аккаунт");
-  await page.locator("input[name=password]").fill(password);
+  await page.locator("form.account input[name=password]").fill(password);
   await click("Удалить навсегда");
   await page.locator(".signin").waitFor();
   await loggedOut();

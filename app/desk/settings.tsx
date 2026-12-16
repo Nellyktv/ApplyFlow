@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { accountRequest, previousAccount } from "../account";
+import { accountRequest, previousAccount, RecoverySettings } from "../account";
 import { FileButton } from "./parts";
 import { workspaceSchema, type Workspace } from "../model";
 import { download, providers } from "../services";
@@ -11,6 +11,13 @@ export function Settings({ desk }: { desk: DeskState }) {
   const { demo, w, access, setAccess, patch } = desk;
   return (
     <>
+      {!demo && (
+        <RecoverySettings
+          available={desk.recoveryAvailable}
+          email={desk.email}
+          pendingEmail={desk.pendingEmail}
+        />
+      )}
       <div className="panel">
         <h3>Подготовка откликов</h3>
         <label>

@@ -22,8 +22,9 @@ import {
   Search,
   CalendarDays,
 } from "lucide-react";
-import { samples, sample, Workspace } from "./model";
-import { Account } from "./account";
+import { samples, sample } from "./model";
+import type { Initial as Session } from "./desk/state";
+import { Account, type MailLink } from "./account";
 import { Desk } from "./desk";
 
 import { Logo, tabs } from "./nav";
@@ -194,13 +195,9 @@ function Preview({ open }: { open: (i: number) => void }) {
   );
 }
 
-type Session = {
-  name: string;
-  logout: string;
-  version: number;
-  workspace: Workspace;
-};
 export default function Page() {
+  const [link, setLink] = useState<MailLink>();
+  const [available, setAvailable] = useState(false);
   const [auth, setAuth] = useState(false);
   const [dialog, setDialog] = useState(false),
     [mobile, setMobile] = useState(false),
@@ -231,6 +228,8 @@ export default function Page() {
     try {
       const response = await fetch("/api/workspace", { cache: "no-store" });
       const data = (await response.json()) as Session & { login: string };
+      setAvailable(Boolean(data.recoveryAvailable));
+      setLink(undefined);
       if (response.status === 401) {
         if (data.login) window.open(data.login, "_top");
         else setAuth(true);
@@ -253,7 +252,23 @@ export default function Page() {
   }, [demo]);
   useEffect(() => {
     const frame = requestAnimationFrame(() => {
-      if (new URLSearchParams(location.search).has("account")) void login();
+      const mail = /^#(verify|reset)=(.*)$/.exec(location.hash);
+      if (!offline && mail) {
+        history.replaceState(null, "", "/?account=1");
+        setLink({
+          mode: mail[1] === "verify" ? "verify" : "reset",
+          token: mail[2].slice(0, 65),
+        });
+        void fetch("/api/recovery", { cache: "no-store" })
+          .then(
+            (response) =>
+              response.json() as Promise<Pick<Session, "recoveryAvailable">>,
+          )
+          .then((data) => setAvailable(data.recoveryAvailable === true))
+          .catch(() => setAvailable(false));
+        setAuth(true);
+      } else if (new URLSearchParams(location.search).has("account"))
+        void login();
       else if (location.hash === "#demo") demo();
     });
     function onKey(e: KeyboardEvent) {
@@ -263,9 +278,16 @@ export default function Page() {
         setMobile(false);
       }
     }
+    // Pasting a link into an already open cabinet may only change the hash.
+    function onLink() {
+      if (!offline && /^#(verify|reset)=/.test(location.hash))
+        location.reload();
+    }
+    window.addEventListener("hashchange", onLink);
     window.addEventListener("keydown", onKey);
     return () => {
       cancelAnimationFrame(frame);
+      window.removeEventListener("hashchange", onLink);
       window.removeEventListener("keydown", onKey);
     };
   }, [demo, login]);
@@ -543,6 +565,8 @@ export default function Page() {
       </div>
       {auth && (
         <Account
+          available={available}
+          link={link}
           close={() => {
             setAuth(false);
             history.replaceState(null, "", "/");
