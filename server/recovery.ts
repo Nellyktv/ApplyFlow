@@ -8,7 +8,7 @@ import { linkMessage, type SendMail } from "./mail.ts";
 import { users, sessions } from "./schema.ts";
 import { digest, options, password } from "./password.ts";
 
-const email = z.string().trim().toLowerCase().max(254).email();
+export const email = z.string().trim().toLowerCase().max(254).email();
 const address = z.object({ email }).strict();
 const confirmation = z
   .object({ token: z.string().regex(/^[a-f0-9]{64}$/), password })
@@ -27,9 +27,80 @@ const cooled = (
 ) =>
   or(isNull(column), lt(column, new Date(Date.now() + (minutes - 1) * 60000)));
 
+type Database = ReturnType<typeof connect>["db"];
+type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
+
+// Both registration and a change of address claim the same namespace.
+// A transaction lock also covers an address for which no row exists yet.
+export async function emailConflict(
+  tx: Transaction,
+  to: string,
+  owner?: string,
+) {
+  await tx.execute(
+    sql`select pg_advisory_xact_lock(hashtextextended(${to}, 0))`,
+  );
+  const matches = await tx
+    .select({ id: users.id, email: users.email })
+    .from(users)
+    .where(
+      or(
+        eq(users.email, to),
+        and(
+          eq(users.pendingEmail, to),
+          gt(users.verifyExpires, sql`clock_timestamp()`),
+        ),
+      ),
+    );
+  const confirmed = matches.find((row) => row.email === to);
+  if (confirmed)
+    return confirmed.id === owner ? "email_unchanged" : "email_taken";
+  if (matches.some((row) => row.id !== owner)) return "email_pending";
+}
+
+export function verification(to: string) {
+  const token = randomBytes(32).toString("hex");
+  return {
+    token,
+    fields: {
+      pendingEmail: to,
+      verifyDigest: digest(token),
+      verifyExpires: expiry(),
+    },
+  };
+}
+
+export async function sendVerification(
+  db: Database,
+  origin: string,
+  send: SendMail,
+  request: ReturnType<typeof verification>,
+) {
+  try {
+    await send(
+      linkMessage(
+        origin,
+        request.fields.pendingEmail,
+        "verify",
+        request.token,
+        minutes,
+      ),
+    );
+    return true;
+  } catch {
+    // Release just this reservation, never a newer request for the same address.
+    await db
+      .update(users)
+      .set(clearVerify)
+      .where(eq(users.verifyDigest, request.fields.verifyDigest));
+    console.error("Verification mail delivery failed");
+    return false;
+  }
+}
+
 export function recoveryRoutes(
   app: FastifyInstance,
-  db: ReturnType<typeof connect>["db"],
+  db: Database,
   origin: string,
   identify: (req: FastifyRequest) => Promise<string | undefined>,
   send: SendMail | undefined,
@@ -50,35 +121,30 @@ export function recoveryRoutes(
       .where(eq(users.id, id));
     if (!user || !(await verify(user.hash, input.data.password)))
       return reply.code(401).send({});
-    const token = randomBytes(32).toString("hex");
-    const [issued] = await db
-      .update(users)
-      .set({
-        pendingEmail: input.data.email,
-        verifyDigest: digest(token),
-        verifyExpires: expiry(),
-      })
-      .where(
-        and(
-          eq(users.id, id),
-          eq(users.passwordHash, user.hash),
-          cooled(users.verifyExpires),
-        ),
-      )
-      .returning({ id: users.id });
-    if (!issued) return reply.code(429).send({});
-    try {
-      await send(
-        linkMessage(origin, input.data.email, "verify", token, minutes),
-      );
-    } catch {
-      await db
+    const result = await db.transaction(async (tx) => {
+      const conflict = await emailConflict(tx, input.data.email, id);
+      if (conflict) return { error: conflict } as const;
+      const request = verification(input.data.email);
+      const [issued] = await tx
         .update(users)
-        .set(clearVerify)
-        .where(eq(users.verifyDigest, digest(token)));
-      console.error("Verification mail delivery failed");
+        .set(request.fields)
+        .where(
+          and(
+            eq(users.id, id),
+            eq(users.passwordHash, user.hash),
+            cooled(users.verifyExpires),
+          ),
+        )
+        .returning({ id: users.id });
+      if (!issued) return { error: "slow_down" } as const;
+      return { request } as const;
+    });
+    if (result.error)
+      return reply
+        .code(result.error === "slow_down" ? 429 : 409)
+        .send({ error: result.error });
+    if (!(await sendVerification(db, origin, send, result.request)))
       return reply.code(503).send({});
-    }
     return { ok: true };
   });
 
@@ -106,7 +172,7 @@ export function recoveryRoutes(
         .where(
           and(
             eq(users.verifyDigest, key),
-            gt(users.verifyExpires, new Date()),
+            gt(users.verifyExpires, sql`clock_timestamp()`),
             eq(users.passwordHash, user.hash),
           ),
         )
@@ -118,7 +184,7 @@ export function recoveryRoutes(
         error instanceof Error &&
         (error.cause as { code?: string })?.code === "23505"
       )
-        return reply.code(409).send({});
+        return reply.code(409).send({ error: "email_taken" });
       throw error;
     }
   });

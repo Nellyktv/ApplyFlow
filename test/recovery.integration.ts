@@ -22,6 +22,18 @@ test("Без отправителя нельзя запросить письмо
     (await api.inject("/api/workspace")).json().recoveryAvailable,
     false,
   );
+  const unavailable = await api.inject({
+    method: "POST",
+    url: "/api/register",
+    headers: { origin, "x-applyflow": "account" },
+    payload: {
+      login: "unavailable",
+      password: randomBytes(16).toString("hex"),
+      email: "qa@example.test",
+    },
+  });
+  assert.equal(unavailable.statusCode, 503);
+  assert.equal(unavailable.json().error, "mail_unavailable");
   for (const action of ["email/request", "password/request"]) {
     assert.equal(
       (
@@ -134,12 +146,15 @@ test("Подтверждение почты, замена адреса, одно
   );
   assert.equal((await workspace(a)).json().email, email);
   assert.equal(inbox.length, 1);
-  assert.equal((await post(bind, { email, password }, c)).statusCode, 200);
+  const duplicate = await post(bind, { email, password }, c);
+  assert.equal(duplicate.statusCode, 409);
+  assert.equal(duplicate.json().error, "email_taken");
+  assert.equal((await workspace(c)).json().pendingEmail, null);
   assert.equal(
-    (await post(verify, { token: await read(1, "verify"), password }))
-      .statusCode,
-    409,
+    (await post(bind, { email, password }, a)).json().error,
+    "email_unchanged",
   );
+  assert.equal(inbox.length, 1);
   const saved = sample(2);
   assert.equal(
     (
@@ -155,7 +170,7 @@ test("Подтверждение почты, замена адреса, одно
   const valid = await post(request, { email });
   assert.equal(valid.statusCode, unknown.statusCode);
   assert.equal(valid.body, unknown.body);
-  const old = await read(2, "reset");
+  const old = await read(1, "reset");
   const [stored] =
     await sql`select reset_digest from applyflow.users where login=${login}`;
   assert.equal(stored.reset_digest, digest(old));
@@ -168,7 +183,7 @@ test("Подтверждение почты, замена адреса, одно
   assert.equal(
     (
       await post(verify, {
-        token: await read(3, "verify", replacement),
+        token: await read(2, "verify", replacement),
         password,
       })
     ).statusCode,
@@ -179,7 +194,7 @@ test("Подтверждение почты, замена адреса, одно
     400,
   );
   await post(request, { email: replacement });
-  const expired = await read(4, "reset", replacement);
+  const expired = await read(3, "reset", replacement);
   await sql`update applyflow.users set reset_expires=now()-interval '1 minute' where login=${login}`;
   assert.equal(
     (await post(reset, { token: expired, password: next })).statusCode,
@@ -189,7 +204,7 @@ test("Подтверждение почты, замена адреса, одно
     post(request, { email: replacement }),
     post(request, { email: replacement }),
   ]);
-  const token = await read(5, "reset", replacement);
+  const token = await read(4, "reset", replacement);
   assert.equal(
     (await post(reset, { token, password: "short" })).statusCode,
     400,
@@ -207,5 +222,5 @@ test("Подтверждение почты, замена адреса, одно
   const restored = await workspace(await session("login", login, next));
   assert.deepEqual(restored.json().workspace, saved);
   assert.equal(restored.json().email, replacement);
-  assert.equal(inbox.length, 6);
+  assert.equal(inbox.length, 5);
 });

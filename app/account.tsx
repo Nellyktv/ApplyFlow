@@ -16,6 +16,27 @@ type Action =
   | "password/reset";
 export type MailLink = { mode: "verify" | "reset"; token: string };
 
+const takenLogin = "Этот логин уже занят. Выберите другой или войдите.";
+const takenEmail =
+  "Эта почта уже привязана к аккаунту. Войдите или восстановите пароль.";
+const pendingEmailNotice =
+  "Этот адрес ждёт подтверждения. Проверьте почту или повторите попытку через 15 минут.";
+const invalidEmail = "Введите полный адрес почты, например name@example.com.";
+
+class RegistrationError extends Error {
+  loginIssue?: string;
+  emailIssue?: string;
+  recover: boolean;
+  constructor(code: string, loginTaken: boolean) {
+    super("Проверьте данные регистрации.");
+    if (loginTaken || code === "login_taken") this.loginIssue = takenLogin;
+    if (code === "email_taken") this.emailIssue = takenEmail;
+    if (code === "email_pending") this.emailIssue = pendingEmailNotice;
+    if (code === "invalid_email") this.emailIssue = invalidEmail;
+    this.recover = code === "email_taken";
+  }
+}
+
 export async function accountRequest(action: Action, body: object = {}) {
   const response = await fetch("/api/" + action, {
     method: "POST",
@@ -23,7 +44,28 @@ export async function accountRequest(action: Action, body: object = {}) {
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(30000),
   });
-  if (response.ok) return;
+  if (response.ok) {
+    if (action === "register")
+      return (await response.json()) as { verificationSent?: boolean };
+    return;
+  }
+  const problem = (await response.json().catch(() => ({}))) as {
+    error?: string;
+    loginTaken?: boolean;
+  };
+  if (
+    action === "register" &&
+    (response.status === 409 || problem.error === "invalid_email")
+  )
+    throw new RegistrationError(
+      problem.error ?? "login_taken",
+      Boolean(problem.loginTaken),
+    );
+  if (problem.error === "mail_unavailable")
+    throw Error(
+      "Сейчас нельзя подтвердить почту. Попробуйте позже или зарегистрируйтесь без адреса.",
+    );
+
   switch (response.status) {
     case 401:
       throw Error(
@@ -32,10 +74,11 @@ export async function accountRequest(action: Action, body: object = {}) {
           : "Проверьте логин и пароль.",
       );
     case 409:
+      if (problem.error === "email_pending") throw Error(pendingEmailNotice);
+      if (problem.error === "email_unchanged")
+        throw Error("Эта почта уже подтверждена в вашем аккаунте.");
       throw Error(
-        action === "email/verify"
-          ? "Этот адрес уже привязан к другому аккаунту."
-          : "Этот логин уже занят. Выберите другой или войдите.",
+        "Этот адрес уже привязан к другому аккаунту. Укажите другую почту.",
       );
     case 429:
       throw Error("Слишком много попыток. Подождите минуту.");
@@ -67,7 +110,11 @@ function failure(err: unknown) {
 function EmailField({
   optional = false,
   autoFocus = false,
+  issue,
+  initial = "",
 }: {
+  issue?: string;
+  initial?: string;
   optional?: boolean;
   autoFocus?: boolean;
 }) {
@@ -76,7 +123,12 @@ function EmailField({
       Почта для восстановления{optional && " (необязательно)"}
       <input
         name="email"
+        defaultValue={initial}
+        aria-invalid={issue ? true : undefined}
+        aria-describedby={issue ? "email-error" : undefined}
         type="email"
+        onInvalid={(e) => e.currentTarget.setCustomValidity(invalidEmail)}
+        onInput={(e) => e.currentTarget.setCustomValidity("")}
         autoComplete="email"
         autoCapitalize="none"
         maxLength={254}
@@ -84,6 +136,11 @@ function EmailField({
         autoFocus={autoFocus}
         placeholder="name@example.com"
       />
+      {issue && (
+        <span id="email-error" role="alert">
+          {issue}
+        </span>
+      )}
     </label>
   );
 }
@@ -224,6 +281,11 @@ export function Account({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  const [issues, setIssues] =
+    useState<
+      Pick<RegistrationError, "loginIssue" | "emailIssue" | "recover">
+    >();
+  const [recoveryEmail, setRecoveryEmail] = useState("");
   const signup = mode === "register";
   const auth = signup || mode === "login";
   const fresh = signup || mode === "reset";
@@ -247,6 +309,8 @@ export function Account({
   };
   function change(next: Mode, notice = "") {
     setMode(next);
+    setIssues(undefined);
+    if (next !== "forgot") setRecoveryEmail("");
     setMessage(notice);
     setError("");
   }
@@ -258,10 +322,25 @@ export function Account({
         role="dialog"
         aria-modal="true"
         aria-labelledby="account-title"
+        onInput={(e) => {
+          if (!signup || !(e.target instanceof HTMLInputElement)) return;
+          const name = e.target.name;
+          if (issues && (name === "email" || name === "login")) {
+            setIssues({
+              ...issues,
+              ...(name === "email"
+                ? { emailIssue: undefined, recover: false }
+                : { loginIssue: undefined }),
+            });
+          }
+          setError("");
+        }}
         onSubmit={async (e) => {
           e.preventDefault();
           if (pending || (forgot && (!available || message))) return;
-          const fields = new FormData(e.currentTarget);
+          const form = e.currentTarget;
+          const fields = new FormData(form);
+          setIssues(undefined);
           const login = String(fields.get("login") ?? "").trim();
           const password = String(fields.get("password") ?? "");
           const email = String(fields.get("email") ?? "").trim();
@@ -290,22 +369,32 @@ export function Account({
                 : change("verified");
             }
             if (mode === "login" || mode === "register") {
-              await accountRequest(mode, { login, password });
+              const result = await accountRequest(mode, {
+                login,
+                password,
+                ...(signup && email ? { email } : {}),
+              });
               if (signup && email) {
-                try {
-                  await accountRequest("email/request", { email, password });
-                  return change("registered", sent);
-                } catch (err) {
-                  return change(
-                    "registered",
-                    failure(err) +
-                      " Почту можно привязать в разделе «Интеграции».",
-                  );
-                }
+                return change(
+                  "registered",
+                  result?.verificationSent
+                    ? sent
+                    : "Не удалось отправить письмо. Нажмите «Продолжить» и повторите отправку в разделе «Интеграции».",
+                );
               }
             }
             await ready();
           } catch (err) {
+            if (err instanceof RegistrationError) {
+              setIssues(err);
+              setRecoveryEmail(err.recover ? email : "");
+              form
+                .querySelector<HTMLInputElement>(
+                  err.loginIssue ? '[name="login"]' : '[name="email"]',
+                )
+                ?.focus();
+              return;
+            }
             setError(failure(err));
           } finally {
             setPending(false);
@@ -332,16 +421,38 @@ export function Account({
               autoFocus
               autoComplete="username"
               name="login"
+              aria-invalid={issues?.loginIssue ? true : undefined}
+              aria-describedby={issues?.loginIssue ? "login-error" : undefined}
               autoCapitalize="none"
               required
               minLength={3}
               maxLength={32}
               placeholder="Например, design_42"
             />
+            {issues?.loginIssue && (
+              <span id="login-error" role="alert">
+                {issues.loginIssue}
+              </span>
+            )}
           </label>
         )}
         {available && (signup || (forgot && !message)) && (
-          <EmailField optional={signup} autoFocus={forgot} />
+          <EmailField
+            optional={signup}
+            autoFocus={forgot}
+            initial={forgot ? recoveryEmail : ""}
+            issue={issues?.emailIssue}
+          />
+        )}
+        {signup && issues?.recover && (
+          <button
+            className="recover-link"
+            type="button"
+            disabled={pending}
+            onClick={() => change("forgot")}
+          >
+            Восстановить пароль
+          </button>
         )}
         {!forgot && !done && (
           <PasswordField

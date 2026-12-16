@@ -1405,6 +1405,18 @@ progress {
 .account [role="alert"] {
   color: #a72646;
 }
+.account input[aria-invalid="true"] {
+  border-color: #a72646;
+}
+.account label [role="alert"] {
+  font-size: 14px;
+  line-height: 1.4;
+  font-weight: 600;
+}
+.account .recover-link {
+  color: var(--accent);
+  text-decoration: underline;
+}
 .modal.account .primary {
   width: 100%;
   transform: none;

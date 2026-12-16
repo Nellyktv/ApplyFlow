@@ -133,7 +133,32 @@ try {
   console.log("Changing verified email passed");
   await click("Выйти из аккаунта");
   await click("Войти");
-  await click("Забыли пароль?");
+  await click("Зарегистрироваться");
+  await fill("login", login.toUpperCase());
+  await fill("email", newEmail.toUpperCase());
+  await fill("password", next);
+  await fill("confirm", next);
+  await click("Создать аккаунт");
+  await page.getByText(/Этот логин уже занят/).waitFor();
+  await page.getByText(/Эта почта уже привязана/).waitFor();
+  await layout();
+  await fill("login", login + "_2");
+  assert.equal(await page.locator("#login-error").count(), 0);
+  await click("Создать аккаунт");
+  await page
+    .getByRole("button", { name: "Восстановить пароль", exact: true })
+    .click();
+  assert.equal(
+    await page.locator("[name=email]").inputValue(),
+    newEmail.toUpperCase(),
+  );
+  assert.equal(
+    (await page.request.get(origin + "/api/workspace")).status(),
+    401,
+  );
+  console.log(
+    "Duplicate signup blocked, field errors and recovery shortcut passed",
+  );
   await layout();
   await fill("email", newEmail);
   await click("Получить ссылку");
@@ -172,7 +197,7 @@ try {
   await browser.close();
   await api.close();
   try {
-    await sql`delete from applyflow.users where login=${login}`;
+    await sql`delete from applyflow.users where login in (${login},${login + "_2"})`;
   } finally {
     await sql.end();
   }

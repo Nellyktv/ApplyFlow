@@ -10,7 +10,13 @@ import { users, sessions } from "./schema.ts";
 import type { connect } from "./database.ts";
 
 import { digest, options, password } from "./password.ts";
-import { recoveryRoutes } from "./recovery.ts";
+import {
+  email,
+  emailConflict,
+  recoveryRoutes,
+  sendVerification,
+  verification,
+} from "./recovery.ts";
 import type { SendMail } from "./mail.ts";
 
 const credentials = z
@@ -23,6 +29,7 @@ const credentials = z
     password,
   })
   .strict();
+const registration = credentials.extend({ email: email.optional() });
 const save = z
   .object({
     version: z.number().int().min(0).max(2147483646),
@@ -134,20 +141,66 @@ export async function makeApi(
   );
   for (const action of ["register", "login"] as const) {
     app.post("/api/" + action, authLimit, async (req, reply) => {
-      const result = credentials.safeParse(req.body);
-      if (!result.success) return reply.code(400).send({});
-      const { login, password } = result.data;
-      let id: string;
-      let passwordHash: string;
+      const result: z.SafeParseReturnType<
+        unknown,
+        z.infer<typeof registration>
+      > = (action === "register" ? registration : credentials).safeParse(
+        req.body,
+      );
+      if (!result.success) {
+        const invalidEmail = result.error.issues.some(
+          (issue) => issue.path[0] === "email",
+        );
+        return reply
+          .code(400)
+          .send({
+            error: invalidEmail ? "invalid_email" : "invalid_credentials",
+          });
+      }
+      const { login, password, email: to } = result.data;
+      if (to && !send)
+        return reply.code(503).send({ error: "mail_unavailable" });
+      const token = randomBytes(32).toString("hex");
+      const session = {
+        digest: digest(token),
+        expires: new Date(Date.now() + ttl * 1000),
+      };
+      await db.delete(sessions).where(lt(sessions.expires, new Date()));
+      let verificationSent: boolean | undefined;
       if (action === "register") {
-        passwordHash = await hash(password, options);
-        const [created] = await db
-          .insert(users)
-          .values({ login, passwordHash })
-          .onConflictDoNothing()
-          .returning({ id: users.id });
-        if (!created) return reply.code(409).send({});
-        id = created.id;
+        const passwordHash = await hash(password, options);
+        const account = await db.transaction(async (tx) => {
+          if (to) {
+            const conflict = await emailConflict(tx, to);
+            if (conflict) {
+              const [taken] = await tx
+                .select({ id: users.id })
+                .from(users)
+                .where(eq(users.login, login));
+              return { error: conflict, loginTaken: Boolean(taken) } as const;
+            }
+          }
+          const request = to ? verification(to) : undefined;
+          const [created] = await tx
+            .insert(users)
+            .values({ login, passwordHash, ...request?.fields })
+            .onConflictDoNothing({ target: users.login })
+            .returning({ id: users.id });
+          if (!created)
+            return { error: "login_taken", loginTaken: true } as const;
+          await tx.insert(sessions).values({ ...session, userId: created.id });
+          return { request } as const;
+        });
+        if (account.error) return reply.code(409).send(account);
+        // Delivery happens after commit so a rejected signup never sends mail.
+        if (account.request && send) {
+          verificationSent = await sendVerification(
+            db,
+            origin,
+            send,
+            account.request,
+          );
+        }
       } else {
         const [found] = await db
           .select({ id: users.id, passwordHash: users.passwordHash })
@@ -155,31 +208,27 @@ export async function makeApi(
           .where(eq(users.login, login));
         const ok = await verify(found?.passwordHash ?? dummy, password);
         if (!ok || !found) return reply.code(401).send({});
-        id = found.id;
-        passwordHash = found.passwordHash;
-      }
-      const token = randomBytes(32).toString("hex");
-      await db.delete(sessions).where(lt(sessions.expires, new Date()));
-      // Serialize session creation with resets, including a login that
-      // started verifying the old password before the reset committed.
-      const active = await db.transaction(async (tx) => {
-        const [current] = await tx
-          .select({ id: users.id })
-          .from(users)
-          .where(and(eq(users.id, id), eq(users.passwordHash, passwordHash)))
-          .for("update");
-        if (!current) return false;
-        await tx.insert(sessions).values({
-          digest: digest(token),
-          userId: id,
-          expires: new Date(Date.now() + ttl * 1000),
+        // A reset may have committed while verifying the password.
+        const active = await db.transaction(async (tx) => {
+          const [current] = await tx
+            .select({ id: users.id })
+            .from(users)
+            .where(
+              and(
+                eq(users.id, found.id),
+                eq(users.passwordHash, found.passwordHash),
+              ),
+            )
+            .for("update");
+          if (!current) return false;
+          await tx.insert(sessions).values({ ...session, userId: found.id });
+          return true;
         });
-        return true;
-      });
-      if (!active) return reply.code(401).send({});
+        if (!active) return reply.code(401).send({});
+      }
       return reply
         .setCookie(name, token, { ...cookieOptions, maxAge: ttl })
-        .send({ ok: true });
+        .send({ ok: true, verificationSent });
     });
   }
   app.post("/api/logout", async (req, reply) => {
