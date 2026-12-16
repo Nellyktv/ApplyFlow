@@ -15,15 +15,15 @@ for (const [name, engine] of Object.entries({ chromium, webkit, firefox })) {
       reducedMotion: "reduce",
     });
     page.setDefaultTimeout(7500);
-    const errors = [],
-      issues = new Map();
+    const errors: string[] = [],
+      issues = new Map<string, number[]>();
     page.on("pageerror", (err) => errors.push(err.message));
-    const snap = async (label) => {
+    const snap = async (label: string) => {
       if (name === "chromium")
         await page.screenshot({ path: "work/" + label + ".png" });
     };
     let count = 0;
-    async function check(label) {
+    async function check(label: string) {
       for (const width of sizes) {
         await page.setViewportSize({
           width,
@@ -51,7 +51,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit, firefox })) {
                   "." +
                   el.className +
                   " " +
-                  el.textContent.trim().slice(0, 20),
+                  (el.textContent ?? "").trim().slice(0, 20),
               );
           }
           if (document.documentElement.scrollWidth > innerWidth)
@@ -64,7 +64,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit, firefox })) {
         for (const result of new Set(results)) {
           const k = label + " " + result;
           if (!issues.has(k)) issues.set(k, []);
-          issues.get(k).push(width);
+          issues.get(k)!.push(width);
         }
         if (
           [320, 768, 901].includes(width) &&
@@ -73,13 +73,13 @@ for (const [name, engine] of Object.entries({ chromium, webkit, firefox })) {
           await snap(label + width);
       }
     }
-    const btn = (n) =>
+    const btn = (n: string) =>
       page.getByRole("button", { name: n, exact: true }).first();
     const status = await page.goto(url, {
       waitUntil: "domcontentloaded",
       timeout: 30000,
     });
-    console.log(name, status.status());
+    console.log(name, status?.status());
     await page.waitForTimeout(1200);
     await check("home");
     await btn("Попробовать демо").click();
@@ -114,6 +114,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit, firefox })) {
     assert.equal(issues.size, 0);
     assert.equal(errors.length, 0);
   } catch (e) {
+    if (!(e instanceof Error)) throw e;
     console.error(name, e.message.slice(0, 500));
     process.exitCode = 1;
   } finally {

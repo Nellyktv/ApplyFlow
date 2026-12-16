@@ -1,3 +1,4 @@
+import type { Json } from "../../lib/connector-contract.mjs";
 import { WorkerEntrypoint } from "cloudflare:workers";
 import binding from "virtual:sites-connector-preview";
 
@@ -8,10 +9,18 @@ export class ConnectorPreview extends WorkerEntrypoint {
     return binding.getContext?.() ?? { status: "binding_unavailable" };
   }
 
-  async invoke(connectorId, actionName, args) {
+  async invoke(
+    connectorId: string,
+    actionName: string,
+    args: Record<string, Json>,
+  ) {
     return binding.invoke(connectorId, actionName, args);
   }
 }
-const worker = { fetch() { return new Response("Not found", { status: 404 }); } };
+const worker = {
+  fetch() {
+    return new Response("Not found", { status: 404 });
+  },
+};
 
 export default worker;

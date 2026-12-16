@@ -19,17 +19,19 @@ const MAX_PACKAGES = 100_000;
 // Count unique installed tarball URLs, not image seeds or network bytes. Require
 // complete coverage of npm's installed lock so older/partial logs stay unknown.
 export class NpmCacheProgress {
-  entries = new Map();
+  registry?: URL;
+  entries = new Map<string, boolean>();
   invalid = false;
 
-  constructor(registry) {
+  constructor(registry?: string) {
+    if (!registry) return;
     try {
       const value = new URL(registry);
       if (["http:", "https:"].includes(value.protocol)) this.registry = value;
     } catch {}
   }
 
-  accept(line) {
+  accept(line: string) {
     const match = line.match(
       /^npm http (?:cache |fetch GET 200 )(\S+) \d+ms(?: attempt #\d+)? \(cache (hit|miss|revalidated|updated|skip)\)$/,
     );
@@ -48,13 +50,19 @@ export class NpmCacheProgress {
     this.entries.set(url, downloaded || this.entries.get(url) === true);
   }
 
-  counts(lock) {
+  counts(lock: {
+    lockfileVersion: number;
+    packages: Record<string, { resolved?: string }>;
+  }) {
     if (this.invalid || lock?.lockfileVersion !== 3 || !lock.packages)
       return {};
     const urls = new Set(
       Object.values(lock.packages)
         .map((pkg) => pkg?.resolved)
-        .filter((url) => typeof url === "string" && /^https?:\/\//.test(url)),
+        .filter(
+          (url): url is string =>
+            typeof url === "string" && /^https?:\/\//.test(url),
+        ),
     );
     if (!urls.size || urls.size > MAX_PACKAGES) return {};
     const observed = new Set();
@@ -97,7 +105,10 @@ export class NpmCacheProgress {
   }
 }
 
-export async function runNpmInstall(command, cacheSeed = "not_applicable") {
+export async function runNpmInstall(
+  command: string[],
+  cacheSeed = "not_applicable",
+) {
   let descriptor;
   try {
     if (process.env.SITES_INSTALL_REPORT_PATH && constants.O_NOFOLLOW) {
@@ -140,15 +151,18 @@ export async function runNpmInstall(command, cacheSeed = "not_applicable") {
     } catch {}
   }
   const progress = new NpmCacheProgress(registry);
-  let receivedSignal;
-  const handlers = ["SIGINT", "SIGHUP", "SIGTERM"].map((signal) => {
+  let receivedSignal: NodeJS.Signals | null = null;
+  const handlers = (["SIGINT", "SIGHUP", "SIGTERM"] as const).map((signal) => {
     const handler = () => {
       receivedSignal ??= signal;
     };
     process.on(signal, handler);
-    return [signal, handler];
+    return [signal, handler] as const;
   });
-  let result = { code: 1, signal: null };
+  let result: { code: number | null; signal: NodeJS.Signals | null } = {
+    code: 1,
+    signal: null,
+  };
   try {
     const child = spawn(executable, [...args, "--loglevel=http"], {
       env,
@@ -160,11 +174,11 @@ export async function runNpmInstall(command, cacheSeed = "not_applicable") {
       // Do not add package URLs to normal helper output just for telemetry.
       if (!line.startsWith("npm http ")) process.stderr.write(`${line}\n`);
     });
-    let startError;
+    let startError: NodeJS.ErrnoException | undefined;
     child.once("error", (error) => {
       startError = error;
     });
-    result = await new Promise((resolve) =>
+    result = await new Promise<typeof result>((resolve) =>
       child.once("close", (code, signal) => {
         resolve({
           code: startError ? (startError.code === "ENOENT" ? 127 : 1) : code,
@@ -222,7 +236,7 @@ if (
   const result = await runNpmInstall(command, cacheSeed);
   process.exitCode = result.signal
     ? 128 + (osConstants.signals[result.signal] ?? 0)
-    : result.code ?? 1;
+    : (result.code ?? 1);
   if (result.signal) {
     try {
       process.kill(process.pid, result.signal);

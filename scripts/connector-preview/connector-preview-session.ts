@@ -11,18 +11,18 @@ import path from "node:path";
 import { createInterface } from "node:readline";
 import { parseArgs } from "node:util";
 import { JSONRPCClient } from "json-rpc-2.0";
-import { createPreviewBinding } from "./host-binding.mjs";
+import { createPreviewBinding } from "./host-binding.ts";
 import {
   driverMessageSchema,
   grantsSchema,
   sessionOptionsSchema,
-} from "./protocol.mjs";
+} from "./protocol.ts";
 
 // The agent starts this script through its terminal tool after creating a local
 // Site and selecting connector read actions, following references/app-integrations.md#local-preview:
-//   node <site-directory>/scripts/connector-preview/connector-preview-session.mjs <site-directory> <grants.json>
+//   node <site-directory>/scripts/connector-preview/connector-preview-session.ts <site-directory> <grants.json>
 // During the agent development loop, the Site preview writes requests into a shared folder.
-// This script checks each request with host-binding.mjs, then asks the agent over
+// This script checks each request with host-binding.ts, then asks the agent over
 // stdout to call the connector. The agent returns the tool result through stdin,
 // and this script writes it back for the Site. The agent stops the script when
 // previewing ends; neither the browser nor a deployed Site starts this process.
@@ -38,7 +38,7 @@ const { positionals, values } = parseArgs({
 const [project, grantsFile] = positionals;
 if (positionals.length !== 2 || !path.isAbsolute(project)) {
   throw new Error(
-    "Usage: node connector-preview-session.mjs <absolute-site-directory> <grants.json> [--concurrency 64] [--timeout-ms 120000] [--lifetime-ms N] [--max-calls N]",
+    "Usage: node connector-preview-session.ts <absolute-site-directory> <grants.json> [--concurrency 64] [--timeout-ms 120000] [--lifetime-ms N] [--max-calls N]",
   );
 }
 const limits = sessionOptionsSchema.parse(
@@ -60,16 +60,17 @@ const root = path.join(project, ".sites-runtime", "connector-preview");
 const id = randomUUID();
 const directory = path.join(root, id);
 const descriptor = path.join(root, "session.json");
-const active = new Set();
+const active = new Set<string>();
 const rpc = new JSONRPCClient(
   (message) =>
-    new Promise((resolve, reject) => {
+    new Promise<void>((resolve, reject) => {
       process.stdout.write(`${JSON.stringify(message)}\n`, (error) =>
         error ? reject(error) : resolve(),
       );
     }),
 );
-const emit = (method, params) => rpc.notify(method, params);
+const emit = (method: string, params?: Record<string, unknown>) =>
+  rpc.notify(method, params);
 let closing = false;
 const binding = createPreviewBinding({
   ...limits,
@@ -117,7 +118,7 @@ try {
   await rm(directory, { recursive: true, force: true });
   throw error;
 }
-async function serve(name) {
+async function serve(name: string) {
   active.add(name);
   try {
     const body = await readFile(path.join(directory, name), "utf8");
@@ -152,7 +153,10 @@ const poller = setInterval(async () => {
     }
   } catch (error) {
     if (!closing) {
-      emit("session_error", { code: error.code });
+      emit("session_error", {
+        code:
+          error instanceof Error && "code" in error ? error.code : undefined,
+      });
       void close();
     }
   } finally {
@@ -170,7 +174,7 @@ const input = createInterface({ input: process.stdin, terminal: false });
 input.on("line", (line) => {
   try {
     const message = driverMessageSchema.parse(JSON.parse(line));
-    if (message.method === "stop") {
+    if ("method" in message) {
       void close();
       return;
     }

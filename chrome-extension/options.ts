@@ -1,12 +1,39 @@
-const byId = (id) => document.getElementById(id);
-const providers = globalThis.hhProviders;
+import { providers, endpointFor } from "./providers.ts";
+import {
+  providerKey,
+  settingsSchema,
+  type Settings,
+  type Role,
+} from "./contracts.ts";
+
+function byId<T extends HTMLElement = HTMLElement>(id: string) {
+  const el = document.getElementById(id);
+  if (!el) throw Error("Нет элемента " + id);
+  return el as T;
+}
+
+function control(row: HTMLFieldSetElement, name: string) {
+  const field = row.elements.namedItem(name);
+  if (
+    field instanceof HTMLInputElement ||
+    field instanceof HTMLTextAreaElement ||
+    field instanceof HTMLSelectElement
+  )
+    return field;
+  throw Error("Нет поля " + name);
+}
+
 const store = chrome.storage.local;
-function addRole(role = {}) {
-  const row = byId("role").content.firstElementChild.cloneNode(true);
+function addRole(role: Partial<Role> = {}) {
+  const row =
+    byId<HTMLTemplateElement>("role").content.firstElementChild?.cloneNode(
+      true,
+    );
+  if (!(row instanceof HTMLFieldSetElement)) throw Error("Нет шаблона роли");
   row.dataset.key = role.key || crypto.randomUUID();
-  const fields = row.elements;
+  const select = row.querySelector("select")!;
   for (const [key, provider] of Object.entries(providers))
-    fields.provider.add(new Option(provider.name, key));
+    select.add(new Option(provider.name, key));
   for (const name of [
     "query",
     "keywords",
@@ -16,14 +43,15 @@ function addRole(role = {}) {
     "instructions",
     "resumeTitle",
     "provider",
-  ]) {
-    if (role[name]) fields[name].value = role[name];
+  ] as const) {
+    if (role[name]) control(row, name).value = role[name];
   }
-  fields.enabled.checked = role.enabled ?? true;
-  row.querySelector(".remove").onclick = () => row.remove();
+  row.querySelector<HTMLInputElement>('[name="enabled"]')!.checked =
+    role.enabled ?? true;
+  row.querySelector<HTMLButtonElement>(".remove")!.onclick = () => row.remove();
   byId("roles").append(row);
 }
-function searchLink(role) {
+function searchLink(role: Role) {
   if (!role.searchUrl)
     return (
       "https://hh.ru/search/vacancy?" +
@@ -46,7 +74,7 @@ function searchLink(role) {
   }
   return url.href;
 }
-function showSearch(roles) {
+function showSearch(roles: Role[]) {
   byId("search").replaceChildren();
   for (const role of roles.filter((r) => r.enabled)) {
     const link = document.createElement("a");
@@ -59,16 +87,16 @@ function showSearch(roles) {
 }
 async function init() {
   await store.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" });
-  const { connections = {}, roles = [] } = await store.get([
-    "connections",
-    "roles",
-  ]);
-  for (const [key, provider] of Object.entries(providers)) {
+  const { connections, roles } = settingsSchema.parse(
+    await store.get(["connections", "roles"]),
+  );
+  for (const key of providerKey.options) {
+    const provider = providers[key];
     const row = document.createElement("fieldset");
     row.id = key;
     row.innerHTML =
       '<legend></legend><label>API-ключ <input type="password" name="token" autocomplete="off"></label><label>Модель <input name="model"></label>';
-    row.querySelector("legend").textContent = provider.name;
+    row.querySelector("legend")!.textContent = provider.name;
     if (!provider.endpoint) {
       const label = document.createElement("label");
       label.textContent = "Полный HTTPS-адрес для генерации письма";
@@ -78,10 +106,10 @@ async function init() {
       input.placeholder = "https://api.example.com/v1/chat/completions";
       input.value = connections[key]?.endpoint || "";
       label.append(input);
-      row.querySelector("legend").after(label);
+      row.querySelector("legend")!.after(label);
     }
-    row.elements.token.value = connections[key]?.token || "";
-    row.elements.model.value = connections[key]?.model || provider.model;
+    control(row, "token").value = connections[key]?.token || "";
+    control(row, "model").value = connections[key]?.model || provider.model;
     byId("providers").append(row);
   }
   roles.forEach(addRole);
@@ -90,36 +118,45 @@ async function init() {
   byId("settings").onsubmit = async (event) => {
     event.preventDefault();
     try {
-      const connections = {};
-      const origins = [];
-      for (const [key, provider] of Object.entries(providers)) {
-        const fields = byId(key).elements;
-        if (!fields.token.value.trim()) continue;
-        const endpoint = hhEndpoint(provider, fields.endpoint?.value.trim());
-        const model = fields.model.value.trim() || provider.model;
+      const connections: Settings["connections"] = {};
+      const origins: string[] = [];
+      for (const key of providerKey.options) {
+        const provider = providers[key];
+        const row = byId<HTMLFieldSetElement>(key);
+        const token = control(row, "token").value.trim();
+        if (!token) continue;
+        const endpoint = endpointFor(
+          provider,
+          provider.endpoint ?? control(row, "endpoint").value.trim(),
+        );
+        const model = control(row, "model").value.trim() || provider.model;
         if (!model) throw Error("Укажите модель для своего API.");
         connections[key] = {
-          token: fields.token.value.trim(),
+          token,
           model,
           endpoint,
         };
         origins.push(new URL(endpoint).origin + "/*");
       }
-      const roles = [...byId("roles").children].map((row) => {
-        const f = row.elements;
-        return {
-          key: row.dataset.key,
-          enabled: f.enabled.checked,
-          query: f.query.value.trim(),
-          keywords: f.keywords.value.trim(),
-          searchUrl: f.searchUrl.value.trim(),
-          instructions: f.instructions.value.trim(),
-          additionalFacts: f.additionalFacts.value.trim(),
-          resumeTitle: f.resumeTitle.value.trim(),
-          facts: f.facts.value.trim(),
-          provider: f.provider.value,
-        };
-      });
+      const roles = [...byId("roles").querySelectorAll("fieldset")].map(
+        (row): Role => {
+          const value = (name: keyof Role) => control(row, name).value.trim();
+          if (!row.dataset.key) throw Error("Нет идентификатора роли.");
+          return {
+            key: row.dataset.key,
+            enabled:
+              row.querySelector<HTMLInputElement>('[name="enabled"]')!.checked,
+            query: value("query"),
+            keywords: value("keywords"),
+            searchUrl: value("searchUrl"),
+            instructions: value("instructions"),
+            additionalFacts: value("additionalFacts"),
+            resumeTitle: value("resumeTitle"),
+            facts: value("facts"),
+            provider: providerKey.parse(value("provider")),
+          };
+        },
+      );
       roles.forEach(searchLink);
       const active = roles.filter((r) => r.enabled);
       if (roles.some((r) => !r.query || !r.resumeTitle || !r.facts))
@@ -132,16 +169,21 @@ async function init() {
       showSearch(roles);
       byId("status").textContent = "Сохранено.";
     } catch (error) {
-      byId("status").textContent = error.message;
+      byId("status").textContent =
+        error instanceof Error ? error.message : "Ошибка настроек.";
     }
   };
 }
 init().catch((error) => {
-  byId("status").textContent = error.message;
+  byId("status").textContent =
+    error instanceof Error ? error.message : "Ошибка настроек.";
 });
-byId("import").onchange = async (event) => {
+const fileInput = byId<HTMLInputElement>("import");
+fileInput.onchange = async () => {
   try {
-    const { role, facts } = JSON.parse(await event.target.files[0].text());
+    const file = fileInput.files?.[0];
+    if (!file) return;
+    const { role, facts } = JSON.parse(await file.text());
     if (
       typeof role !== "string" ||
       !role.trim() ||
@@ -152,7 +194,7 @@ byId("import").onchange = async (event) => {
     addRole({ query: role, resumeTitle: role, facts });
     byId("status").textContent =
       "Роль добавлена. Проверьте название резюме и выберите сервис, затем сохраните.";
-    byId("roles").lastElementChild.scrollIntoView();
+    byId("roles").lastElementChild?.scrollIntoView();
   } catch {
     byId("status").textContent = "Нужен JSON профиля ApplyFlow.";
   }

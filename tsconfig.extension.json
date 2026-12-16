@@ -1,0 +1,13 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "types": ["node", "chrome"],
+    "incremental": false
+  },
+  "include": [
+    "chrome-extension/**/*.ts",
+    "test/browser/chrome.ts",
+    "test/extension*.ts"
+  ],
+  "exclude": ["node_modules"]
+}

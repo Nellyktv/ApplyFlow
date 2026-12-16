@@ -1,7 +1,7 @@
 // Bundle a self-contained, account-free presentation. Only browser assets enter this file.
 import { build } from "esbuild";
 import { readFileSync as read, writeFileSync, mkdirSync } from "node:fs";
-const data = (path, type) =>
+const data = (path: string, type: string) =>
   "data:" + type + ";base64," + read(path).toString("base64");
 const icon = data("public/favicon.svg", "image/svg+xml");
 const zip = data("public/ApplyFlow-Chrome.zip", "application/zip");

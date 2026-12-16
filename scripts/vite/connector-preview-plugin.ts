@@ -1,3 +1,4 @@
+import type { Plugin, ViteDevServer } from "vite";
 import { randomUUID } from "node:crypto";
 import { access, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -21,10 +22,10 @@ const uncertain = {
 
 // A development-only adapter. The shared project directory connects the preview
 // process to its owning agent even when they use different network namespaces.
-export function connectorPreview() {
+export function connectorPreview(): Plugin {
   const bridgeToken = randomUUID();
-  let root;
-  let server;
+  let root: string;
+  let server: ViteDevServer;
   async function readSession() {
     const session = JSON.parse(
       await readFile(path.join(root, "session.json"), "utf8"),
@@ -116,13 +117,13 @@ export function connectorPreview() {
           // Preview grants do not establish hosted catalog visibility.
           if (
             !Array.isArray(session.connectorIds) ||
-            !session.connectorIds.every((id) => typeof id === "string")
+            !session.connectorIds.every((id: unknown) => typeof id === "string")
           )
             throw new Error("Missing selected connectors");
           res.end(
             JSON.stringify({
               status: "success",
-              connectors: session.connectorIds.map((connectorId) => ({
+              connectors: session.connectorIds.map((connectorId: string) => ({
                 connectorId,
                 policy: "enabled",
                 tools: null,
@@ -172,7 +173,12 @@ export function connectorPreview() {
               res.end(await readFile(responsePath));
               return;
             } catch (error) {
-              if (error.code !== "ENOENT") throw error;
+              if (!(
+                error instanceof Error &&
+                "code" in error &&
+                error.code === "ENOENT"
+              ))
+                throw error;
               // Session shutdown removes the mailbox. Stop promptly even when
               // the configured provider deadline is several minutes away.
               await access(directory);
@@ -188,7 +194,7 @@ export function connectorPreview() {
         } finally {
           await Promise.all(
             [requestPath, requestPath && `${requestPath}.tmp`, responsePath]
-              .filter(Boolean)
+              .filter((file): file is string => !!file)
               .map((file) => rm(file, { force: true })),
           );
         }

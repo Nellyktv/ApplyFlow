@@ -43,3 +43,7 @@ yarn-error.log*
 
 # OS metadata
 .DS_Store
+
+# Assets generated from dependencies and TypeScript sources
+/public/pdf.worker.min.mjs
+/public/ApplyFlow-Chrome.zip

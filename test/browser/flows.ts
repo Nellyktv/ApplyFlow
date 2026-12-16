@@ -10,14 +10,14 @@ for (const [name, engine] of Object.entries({ chromium, webkit, firefox })) {
     reducedMotion: "reduce",
     ...(name !== "firefox" ? { hasTouch: true, isMobile: true } : {}),
   });
-  const errors = [],
-    external = [];
+  const errors: string[] = [];
   page.on("pageerror", (err) => errors.push(err.message));
   page.setDefaultTimeout(7500);
-  const btn = (n) => page.getByRole("button", { name: n, exact: true }).first();
-  const click = async (n) =>
+  const btn = (n: string) =>
+    page.getByRole("button", { name: n, exact: true }).first();
+  const click = async (n: string) =>
     name === "firefox" ? btn(n).click() : btn(n).tap();
-  const nav = async (n) => {
+  const nav = async (n: string) => {
     await click("Разделы кабинета");
     await click(n);
   };
@@ -46,14 +46,12 @@ for (const [name, engine] of Object.entries({ chromium, webkit, firefox })) {
     await nav("Интеграции");
     await page.locator(".panel select").first().selectOption("auto");
     await nav("Вакансии");
-    const importData = async (data) =>
-      page
-        .locator("input[type=file]")
-        .setInputFiles({
-          name: "vacancy.json",
-          mimeType: "application/json",
-          buffer: Buffer.from(data),
-        });
+    const importData = async (data: string) =>
+      page.locator("input[type=file]").setInputFiles({
+        name: "vacancy.json",
+        mimeType: "application/json",
+        buffer: Buffer.from(data),
+      });
     await importData("not valid");
     await page.getByText("Выберите JSON вакансии из расширения.").waitFor();
     const sample = JSON.stringify({
@@ -97,6 +95,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit, firefox })) {
     console.log(name, "demo flows OK", errors);
     assert.equal(errors.length, 0);
   } catch (e) {
+    if (!(e instanceof Error)) throw e;
     console.error(name, e.message.slice(0, 600), errors);
     await page.screenshot({ path: "work/" + name + "-err.png" });
     process.exitCode = 1;

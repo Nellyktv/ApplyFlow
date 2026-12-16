@@ -1,10 +1,10 @@
 import vinext from "vinext";
 import { defineConfig } from "vite";
 import hostingConfig from "./.openai/hosting.json";
-import { readExecutionProfile } from "./scripts/execution-profile.mjs";
-import { configureToolEnvironment } from "./scripts/tool-environment.mjs";
+import { readExecutionProfile } from "./scripts/execution-profile.ts";
+import { configureToolEnvironment } from "./scripts/tool-environment.ts";
 import { sites } from "./scripts/vite/sites-vite-plugin";
-import { connectorPreview } from "./scripts/vite/connector-preview-plugin.mjs";
+import { connectorPreview } from "./scripts/vite/connector-preview-plugin.ts";
 
 const SITE_CREATOR_PLACEHOLDER_DATABASE_ID =
   "00000000-0000-4000-8000-000000000000";
@@ -79,7 +79,7 @@ export default defineConfig(async ({ command }) => {
                 {
                   config: {
                     name: "sites-connector-preview",
-                    main: "./scripts/connector-preview/worker.mjs",
+                    main: "./scripts/connector-preview/worker.ts",
                     compatibility_date: "2026-05-15",
                   },
                 },

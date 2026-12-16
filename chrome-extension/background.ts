@@ -1,11 +1,27 @@
-import "./providers.js";
-import { letterGuidance } from "./letter-guidance.mjs";
+import { providers, endpointFor, pickEvidence } from "./providers.ts";
+import { letterGuidance } from "./letter-guidance.ts";
+import {
+  requestSchema,
+  settingsSchema,
+  type ProfileReply,
+  type LetterReply,
+} from "./contracts.ts";
+import { z } from "zod";
+
+type ChatMessage = { role: "user" | "system"; content: string };
+const completion = z.object({
+  choices: z.array(z.object({ message: z.object({ content: z.string() }) })),
+});
 
 chrome.action.onClicked.addListener(() => chrome.runtime.openOptionsPage());
 
-async function respond(msg) {
-  if (!["profiles", "letter"].includes(msg.type)) return { status: 400 };
-  const { roles = [] } = await chrome.storage.local.get("roles");
+async function respond(input: unknown): Promise<ProfileReply | LetterReply> {
+  const request = requestSchema.safeParse(input);
+  if (!request.success) return { status: 400 };
+  const msg = request.data;
+  const { roles, connections } = settingsSchema.parse(
+    await chrome.storage.local.get(["roles", "connections"]),
+  );
   const active = roles.filter((r) => r.enabled);
   const profiles = active.map(({ key, query, resumeTitle }) => ({
     key,
@@ -35,16 +51,15 @@ async function respond(msg) {
       },
     };
   if (!vacancy.title || !vacancy.description) return { status: 400 };
-  const { connections = {} } = await chrome.storage.local.get("connections");
-  const api = globalThis.hhProviders[role.provider];
+  const api = providers[role.provider];
   const account = connections[role.provider];
   if (!api || !account?.token)
     return {
       status: 409,
       data: { error: "Проверьте подключение API для роли." },
     };
-  const ask = async (messages) => {
-    const response = await fetch(hhEndpoint(api, account.endpoint), {
+  const ask = async (messages: ChatMessage[]) => {
+    const response = await fetch(endpointFor(api, account.endpoint), {
       method: "POST",
       redirect: "error",
       credentials: "omit",
@@ -57,7 +72,8 @@ async function respond(msg) {
     });
     if (!response.ok)
       throw Object.assign(Error("api"), { status: response.status });
-    return (await response.json()).choices?.[0]?.message?.content;
+    const result = completion.safeParse(await response.json());
+    return result.success ? result.data.choices[0]?.message.content : undefined;
   };
   const description = vacancy.description;
   let text;
@@ -80,7 +96,7 @@ async function respond(msg) {
           role.facts,
       },
     ]);
-    const pairs = globalThis.hhPickEvidence(String(raw || ""), role.facts);
+    const pairs = pickEvidence(String(raw || ""), role.facts);
     // 2. Письмо отвечает на эти требования; без подтверждений — по всему опыту, как раньше.
     text = await ask([
       {
@@ -105,7 +121,7 @@ async function respond(msg) {
       },
     ]);
   } catch (e) {
-    if (e.status)
+    if (e instanceof Error && "status" in e && typeof e.status === "number")
       return {
         status: 502,
         data: {
@@ -122,10 +138,16 @@ async function respond(msg) {
     return { status: 502, data: { error: "Сервис вернул пустое письмо." } };
   return { status: 200, data: { text: text.trim(), tailored: true } };
 }
-chrome.runtime.onMessage.addListener((msg, sender, reply) => {
-  if (sender.id !== chrome.runtime.id) return;
-  respond(msg)
-    .then(reply)
-    .catch(() => reply({ status: 0, data: {} }));
-  return true;
-});
+chrome.runtime.onMessage.addListener(
+  (
+    msg: unknown,
+    sender,
+    reply: (result: ProfileReply | LetterReply) => void,
+  ) => {
+    if (sender.id !== chrome.runtime.id) return;
+    respond(msg)
+      .then(reply)
+      .catch(() => reply({ status: 0 }));
+    return true;
+  },
+);

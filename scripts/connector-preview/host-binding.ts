@@ -1,4 +1,5 @@
 import { Readable } from "node:stream";
+import { ReadableStream } from "node:stream/web";
 import { setMaxListeners } from "node:events";
 import getRawBody from "raw-body";
 import { z } from "zod/v4";
@@ -6,10 +7,10 @@ import {
   grantSchema,
   invocationSchema,
   sessionOptionsSchema,
-} from "./protocol.mjs";
+} from "./protocol.ts";
 
 // Checks connector calls while the agent builds and tests a Site locally.
-// connector-preview-session.mjs uses this helper after the agent chooses the read
+// connector-preview-session.ts uses this helper after the agent chooses the read
 // actions the Site may use. For each Site request, it checks that selection and
 // the session limits before asking the agent to make the actual tool call.
 // It also handles timeouts, shutdown, and which result fields reach the Site.
@@ -25,8 +26,11 @@ const messages = {
   upstream_error:
     "The app did not return a confirmed result. The action may have completed; check before trying again.",
 };
-const failure = (status) => ({ status, message: messages[status] });
-const reply = (result) =>
+const failure = (status: keyof typeof messages) => ({
+  status,
+  message: messages[status],
+});
+const reply = (result: unknown) =>
   Response.json(result, { headers: { "Cache-Control": "no-store" } });
 const requestIdSchema = z
   .string()
@@ -42,10 +46,16 @@ const resultSchema = z.object({
   requestId: requestIdSchema,
 });
 
-export function createPreviewBinding({ tools, ...options }) {
+type PreviewTool = ReturnType<typeof grantSchema.parse> & {
+  invoke: (args: Record<string, unknown>) => Promise<unknown>;
+};
+type PreviewOptions = typeof sessionOptionsSchema._input & {
+  tools: PreviewTool[];
+};
+export function createPreviewBinding({ tools, ...options }: PreviewOptions) {
   const { lifetimeMs, timeoutMs, maxCalls, maxConcurrent } =
     sessionOptionsSchema.parse(options);
-  const grants = new Map();
+  const grants = new Map<string, PreviewTool["invoke"]>();
   for (const tool of tools) {
     const { invoke, ...grant } = tool;
     if (!grantSchema.safeParse(grant).success || typeof invoke !== "function")
@@ -76,7 +86,7 @@ export function createPreviewBinding({ tools, ...options }) {
       clearTimeout(expiry);
       ended.abort();
     },
-    async fetch(request) {
+    async fetch(request: Request) {
       if (ended.signal.aborted || Date.now() >= expiresAt)
         return reply(failure("binding_unavailable"));
       if (
@@ -101,8 +111,8 @@ export function createPreviewBinding({ tools, ...options }) {
       if (active >= maxConcurrent) return reply(failure("rate_limited"));
       active++;
       remaining--;
-      let deadline;
-      let onEnd;
+      let deadline: NodeJS.Timeout | undefined;
+      let onEnd: (() => void) | undefined;
       try {
         const result = await Promise.race([
           // A timeout ends our wait, not the provider call. Count that work
@@ -136,14 +146,15 @@ export function createPreviewBinding({ tools, ...options }) {
         return reply(failure("upstream_error"));
       } finally {
         clearTimeout(deadline);
-        ended.signal.removeEventListener("abort", onEnd);
+        if (onEnd) ended.signal.removeEventListener("abort", onEnd);
       }
     },
   };
 }
 
-export async function readBounded(request, limit) {
-  if (!request.body) throw new Error("Missing body");
+export async function readBounded(request: Request, limit: number) {
+  if (!(request.body instanceof ReadableStream))
+    throw new Error("Missing body");
   const stream = Readable.fromWeb(request.body);
   try {
     // raw-body owns byte limits and stream errors; strict decoding rejects
@@ -156,10 +167,10 @@ export async function readBounded(request, limit) {
   }
 }
 
-function publicResult(result) {
-  const parsed = resultSchema.safeParse(result);
+function publicResult(input: unknown) {
+  const parsed = resultSchema.safeParse(input);
   if (!parsed.success) return failure("upstream_error");
-  result = parsed.data;
+  const result = parsed.data;
   // Native tools return MCP results; convert once at the preview host boundary.
   // Never accept provider-authored top-level status or transport metadata.
   const payload = {
@@ -172,7 +183,11 @@ function publicResult(result) {
   const requestId =
     result.requestId === undefined ? {} : { requestId: result.requestId };
   if (result.isError === true) {
-    const detail = result.structuredContent;
+    const details = result.structuredContent;
+    const detail =
+      details && typeof details === "object" && !Array.isArray(details)
+        ? details
+        : undefined;
     if (detail?.error_code === "RATE_LIMITED") {
       const retryAfterMs =
         readRetryAfterMs(detail.retry_after_seconds) ??
@@ -185,7 +200,10 @@ function publicResult(result) {
     }
     const invalidArguments =
       detail?.error_code === "INVALID_ARGUMENT" &&
-      detail.error_data?.type === "invalid_action_arguments" &&
+      !!detail.error_data &&
+      typeof detail.error_data === "object" &&
+      !Array.isArray(detail.error_data) &&
+      detail.error_data.type === "invalid_action_arguments" &&
       detail.error_data?.failure_stage === "argument_binding";
     return {
       ...failure(invalidArguments ? "invalid_request" : "tool_error"),
@@ -196,7 +214,7 @@ function publicResult(result) {
   return { status: "success", result: payload, ...requestId };
 }
 
-function readRetryAfterMs(value) {
+function readRetryAfterMs(value: unknown) {
   let milliseconds;
   if (
     typeof value === "number" ||
@@ -211,7 +229,9 @@ function readRetryAfterMs(value) {
   ) {
     milliseconds = Math.max(0, Date.parse(value) - Date.now());
   }
-  return Number.isSafeInteger(milliseconds) && milliseconds >= 0
+  return milliseconds !== undefined &&
+    Number.isSafeInteger(milliseconds) &&
+    milliseconds >= 0
     ? milliseconds
     : undefined;
 }

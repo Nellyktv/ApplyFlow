@@ -69,6 +69,8 @@ ApplyFlow сравнивает список навыков из карточки
 
 ## Архитектура
 
+Сайт, API, расширение Chrome, скрипты сборки и тесты написаны на **TypeScript**. Для приложения и расширения включён строгий режим. Конфигурации разделены, чтобы типы Cloudflare Workers и Chrome не конфликтовали. Zod проверяет структуру профиля и сообщений расширения во время выполнения.
+
 | Компонент | Ответственность |
 | --- | --- |
 | [Кабинет](app/desk.tsx) · React и TypeScript | Управляет профилем, фильтрами, черновиками, доской и аналитикой. |
@@ -76,7 +78,7 @@ ApplyFlow сравнивает список навыков из карточки
 | [Сервисы браузера](app/services.ts) · PDF.js и Fetch | Извлекают текст из PDF на устройстве, обращаются к модели и по подтверждению отправляют статус через личного Telegram-бота. |
 | [API кабинета](app/api/workspace/route.ts) · Cloudflare Workers | Проверяет пользователя Sites. При записи сравнивает версию данных, чтобы устаревшая вкладка не затёрла свежие изменения. |
 | [Хранение](db/schema.ts) · D1 и Drizzle | Хранит текст профиля, вакансии, черновики и заметки по идентификатору владельца. |
-| [Расширение](chrome-extension/README.txt) · Manifest V3 | Читает вакансию на hh.ru и rabota.by, переносит её в кабинет через JSON и заполняет поле письма по кнопке. |
+| [Расширение](chrome-extension/) · TypeScript и Manifest V3 | Читает вакансию на hh.ru и rabota.by, переносит её в кабинет через JSON и заполняет поле письма по кнопке. |
 
 **Границы версии.** Веб-ассистент фильтрует уже добавленные вакансии. Поиск на площадках открывается отдельной ссылкой. Для других источников доступен ручной ввод. Импорт принимает JSON с полями `title`, `company`, `text`, `skills` и `url`. Фильтр зарплаты сравнивает нижние границы без конвертации валют.
 
@@ -92,7 +94,7 @@ ApplyFlow сравнивает список навыков из карточки
 npm ci --include=dev --include=optional --no-audit --no-fund && npm run build:render
 ```
 
-Для своего экземпляра укажите адрес кабинета в метатеге `applyflow-account` в [render/index.html](render/index.html). Публичной сборке не нужны ключи API или доступ к базе.
+Для своего экземпляра укажите адрес кабинета в метатеге `applyflow-account` в [render/index.html](render/index.html). Публичной сборке не нужны ключи API или доступ к базе. При локальной сборке обеих версий запускайте `npm run build:render` после `npm run build`, поскольку сборка Sites очищает каталог `dist`.
 
 ## Запуск и проверка
 
@@ -101,30 +103,38 @@ npm ci --include=dev --include=optional --no-audit --no-fund && npm run build:re
 ```sh
 npm run install:ci
 npm run build
-node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0000_classy_swordsman.sql
+node --experimental-strip-types --import ./scripts/sites-env.ts ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0000_classy_swordsman.sql
 npm run dev -- --host 127.0.0.1
 ```
 
 Локальный сервер эмулирует вход через Sites. Используйте его только на своём устройстве. В опубликованной версии личность пользователя подтверждает платформа.
 
 ```sh
-node --experimental-strip-types --test test/*.mjs
-node_modules/.bin/tsc --noEmit
-node scripts/portable.mjs
+npm run typecheck
+npm run lint
+npm test
+npm run build:portable
 ```
 
-Последняя команда создаёт автономное демо `outputs/ApplyFlow.html`. После изменений расширения обновите `public/ApplyFlow-Chrome.zip` из каталога `chrome-extension`. Фоновая графика воспроизводится командой `node scripts/ribbons.mjs`.
+Последняя команда создаёт автономное демо `outputs/ApplyFlow.html`. Фоновая графика воспроизводится командой `node --experimental-strip-types scripts/ribbons.ts`.
+
+### Расширение Chrome
+
+Команда `npm run build:extension` компилирует [исходники](chrome-extension/) через esbuild. В режиме разработчика на странице `chrome://extensions` выберите «Загрузить распакованное расширение» и укажите папку `out/chrome-extension`. Для установки из архива [скачайте ZIP](https://applyflow-apws.onrender.com/ApplyFlow-Chrome.zip) и распакуйте его.
+
+При запуске сайта и при сборке автоматически создаются `public/ApplyFlow-Chrome.zip` и `public/pdf.worker.min.mjs`. Версия обработчика PDF берётся из установленного пакета `pdfjs-dist`. Оба файла можно воспроизвести командой `npm run build:assets`.
 
 ### Браузерные проверки
 
-Для этих проверок нужны Playwright и браузеры Chromium, WebKit и Firefox. При запущенном локальном сервере выполните из корня ApplyFlow следующие команды.
+При запущенном локальном сервере выполните из корня ApplyFlow следующие команды. Установка браузеров Playwright нужна один раз.
 
 ```sh
-node test/browser/matrix.mjs
-node test/browser/flows.mjs
-node test/browser/chrome.mjs
+npx playwright install chromium webkit firefox
+npm run test:matrix
+npm run test:flows
+npm run test:extension
 ```
 
-Первые две команды также принимают URL сайта как аргумент. Проверка вёрстки охватывает 11 состояний на 21 ширине экрана от 320 до 1920 пикселей в трёх браузерных движках. Сценарии включают фильтры, импорт, дубли, работу с письмом, смену статуса и удаление карточки.
+Для проверки опубликованного сайта можно передать адрес через `npm run test:flows -- https://applyflow-apws.onrender.com/` и `npm run test:matrix -- https://applyflow-apws.onrender.com/`. Проверка вёрстки охватывает 11 состояний на 21 ширине экрана от 320 до 1920 пикселей в трёх браузерных движках. Сценарии включают фильтры, импорт, дубли, работу с письмом, смену статуса и удаление карточки.
 
 Расширение проверено на тестовых формах в чистом профиле Chromium. Ответы моделей и Telegram при проверке интеграций имитировались. Доставка письма реальному работодателю и работа с платными ключами в эту проверку не входят.

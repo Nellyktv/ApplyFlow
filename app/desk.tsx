@@ -1,5 +1,5 @@
 "use client";
-import { useState, useEffect, useRef, useMemo } from "react";
+import { useState, useEffect, useMemo } from "react";
 import {
   Check,
   ChevronLeft,
@@ -92,7 +92,7 @@ export function Desk({
   const demo = !initial.logout;
   const [w, setW] = useState(initial.workspace),
     [saved, setSaved] = useState(initial.workspace),
-    version = useRef(initial.version);
+    [version, setVersion] = useState(initial.version);
   const [tab, setTab] = useState(first),
     [modal, setModal] = useState<Modal>(""),
     [id, setId] = useState(w.jobs[0]?.id || "");
@@ -200,7 +200,7 @@ export function Desk({
     }
   }
   function save() {
-    if (demo || (version.current && !changed)) return;
+    if (demo || (version && !changed)) return;
     if (!canSave) {
       navigate(3);
       return notify("Укажите профессию и опыт для регистрации профиля.");
@@ -209,7 +209,7 @@ export function Desk({
       const res = await fetch("/api/workspace", {
         method: "PUT",
         headers: { "Content-Type": "application/json", "X-ApplyFlow": "save" },
-        body: JSON.stringify({ version: version.current, workspace: w }),
+        body: JSON.stringify({ version, workspace: w }),
       });
       if (!res.ok)
         throw Error(
@@ -221,7 +221,7 @@ export function Desk({
                 ? "Войдите заново."
                 : "Проверьте объём полей и повторите сохранение.",
         );
-      version.current = ((await res.json()) as { version: number }).version;
+      setVersion(((await res.json()) as { version: number }).version);
       setSaved(w);
       notify("Профиль сохранён");
     });
@@ -566,13 +566,11 @@ export function Desk({
           ) : (
             <>
               <button
-                className={
-                  changed || !version.current ? "primary" : "secondary"
-                }
-                disabled={busy || (!!version.current && !changed)}
+                className={changed || !version ? "primary" : "secondary"}
+                disabled={busy || (!!version && !changed)}
                 onClick={save}
               >
-                {!version.current
+                {!version
                   ? "Создать профиль"
                   : changed
                     ? "Сохранить"
@@ -765,7 +763,7 @@ export function Desk({
             <>
               <div className="panel">
                 <h3>
-                  {!demo && !version.current
+                  {!demo && !version
                     ? "Регистрация профиля"
                     : "Профиль кандидата"}
                 </h3>
@@ -816,10 +814,10 @@ export function Desk({
                   {!demo && (
                     <button
                       className="primary"
-                      disabled={busy || (!!version.current && !changed)}
+                      disabled={busy || (!!version && !changed)}
                       onClick={save}
                     >
-                      {version.current
+                      {version
                         ? changed
                           ? "Сохранить"
                           : "Сохранено"

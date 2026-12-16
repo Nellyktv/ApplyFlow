@@ -46,7 +46,14 @@ palette.forEach(
       "</linearGradient>"),
 );
 svg += "</defs>";
-function ribbon(a, b, color, alpha, flip = false) {
+type Curve = [number, number, number, number, number, number, number, number];
+function ribbon(
+  a: Curve,
+  b: Curve,
+  color: number,
+  alpha: number,
+  flip = false,
+) {
   svg +=
     '<g opacity="' +
     alpha +

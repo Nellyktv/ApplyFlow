@@ -2,7 +2,7 @@ import { chromium } from "playwright";
 import path from "node:path";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-const ext = path.resolve("chrome-extension");
+const ext = path.resolve("out/chrome-extension");
 const ctx = await chromium.launchPersistentContext("", {
   headless: true,
   channel: "chromium",
@@ -15,24 +15,36 @@ try {
   const base = new URL(worker.url()).host;
   const page = await ctx.newPage();
   page.setDefaultTimeout(5000);
-  const errors = [];
+  const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto("chrome-extension://" + base + "/options.html");
-  await page
-    .locator("#import")
-    .setInputFiles({
-      name: "profile.json",
-      mimeType: "application/json",
-      buffer: Buffer.from(
-        JSON.stringify({
-          role: "Инженер",
-          facts: "Разрабатываю интерфейсы на React",
-        }),
-      ),
-    });
+  await page.locator("#import").setInputFiles({
+    name: "profile.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(
+      JSON.stringify({
+        role: "Инженер",
+        facts: "Разрабатываю интерфейсы на React",
+      }),
+    ),
+  });
   assert.equal(
     await page.locator("#roles input[name=query]").inputValue(),
     "Инженер",
+  );
+  // An imported profile must round-trip without requiring a paid API key.
+  await page.locator("#roles input[name=enabled]").uncheck();
+  await page.getByRole("button", { name: "Сохранить", exact: true }).click();
+  await page.getByText("Сохранено.", { exact: true }).waitFor();
+  await page.reload();
+  await page.locator("#roles input[name=query]").waitFor();
+  assert.equal(
+    await page.locator("#roles input[name=query]").inputValue(),
+    "Инженер",
+  );
+  assert.equal(
+    await page.locator("#roles input[name=enabled]").isChecked(),
+    false,
   );
   await worker.evaluate(async () => {
     await chrome.storage.local.set({
@@ -63,6 +75,16 @@ try {
         { status: 200 },
       );
   });
+  await page.reload();
+  await page.locator("#roles input[name=query]").waitFor();
+  assert.equal(
+    await page.locator("#roles input[name=enabled]").isChecked(),
+    true,
+  );
+  assert.equal(
+    await page.locator("#deepseek input[name=model]").inputValue(),
+    "test",
+  );
   await ctx.route("**/*", async (r) =>
     r.fulfill({
       contentType: "text/html; charset=utf-8",
@@ -80,7 +102,7 @@ try {
     assert.equal(job.company, "Пример");
     await page.getByText("Написать").click();
     await page.waitForFunction(
-      () => document.querySelector("textarea").value === "Тестовое письмо",
+      () => document.querySelector("textarea")?.value === "Тестовое письмо",
     );
     console.log(host, "synthetic form passed");
   }

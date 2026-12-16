@@ -32,7 +32,8 @@ test("Метрики рассчитываются по статусам, без 
 });
 test("Из профиля удаляются ключи, в ссылках допускается только HTTPS", () => {
   const workspace = { ...sample(), key: "unused", token: "unused" };
-  assert.equal(workspaceSchema.parse(workspace).key, undefined);
+  const clean = workspaceSchema.parse(workspace);
+  assert.ok(!("key" in clean) && !("token" in clean));
   workspace.jobs[0].url = "javascript:alert(1)";
   assert.equal(workspaceSchema.safeParse(workspace).success, false);
 });

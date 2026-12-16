@@ -23,7 +23,7 @@ cache_seed=decision_unavailable
 store_scope=unknown
 store_state=unavailable
 report_store() {
-  node "${script_dir}/pnpm-install.mjs" --report-store "${cache_seed}" "${store_scope}" "${store_state}" "${prepare_only}"
+  node --experimental-strip-types "${script_dir}/pnpm-install.ts" --report-store "${cache_seed}" "${store_scope}" "${store_state}" "${prepare_only}"
 }
 # Publish preparation failures too; the optional report never decides success.
 trap 'report_store || true' EXIT
@@ -53,7 +53,7 @@ fi
 # A single Node process owns the regular-file descriptors for both leases.
 # Closing its input (including this shell exiting) releases the project lock.
 coproc SITES_INSTALL_LOCKS {
-  node "${script_dir}/pnpm-install.mjs" --hold-install-locks \
+  node --experimental-strip-types "${script_dir}/pnpm-install.ts" --hold-install-locks \
     "${runtime_root}/install.lock" "${SITES_PNPM_SHARED_STORE:-}.seed.lock" \
     "${SITES_PNPM_STORE_LOCK_TIMEOUT:-30}"
 }
@@ -212,5 +212,5 @@ fi
 # CI=true lets native pnpm install rebuild modules whose store moved, without a
 # prompt, --force, changing the lockfile, or translating the project into npm.
 CI=true timeout --signal=TERM --kill-after="${SITES_INSTALL_KILL_AFTER:-15s}" \
-  "${SITES_INSTALL_TIMEOUT:-8m}" node "${script_dir}/pnpm-install.mjs" \
+  "${SITES_INSTALL_TIMEOUT:-8m}" node --experimental-strip-types "${script_dir}/pnpm-install.ts" \
   "${cache_seed}" "${store_scope}" "${store_state}" "${writable_store}" "${pnpm_command[@]}"
