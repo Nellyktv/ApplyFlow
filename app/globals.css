@@ -1365,3 +1365,11 @@ progress {
     right: 8px;
   }
 }
+#results p + p {
+  margin-top: 14px;
+}
+#results p a {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}

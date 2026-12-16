@@ -327,7 +327,8 @@ export default function Page() {
             </h1>
             <p>
               Сравните вакансию со своим опытом, подготовьте письмо
-              <br className="wide" /> и отправьте его сами. Статусы останутся на доске.
+              <br className="wide" /> и отправьте его сами. Статусы останутся на
+              доске.
             </p>
             <div className="actions">
               <button className="primary" onClick={() => demo()}>

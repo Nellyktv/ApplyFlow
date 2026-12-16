@@ -1,5 +1,7 @@
 # ApplyFlow
 
+[![CI](https://github.com/Nellyktv/ApplyFlow/actions/workflows/ci.yml/badge.svg)](https://github.com/Nellyktv/ApplyFlow/actions/workflows/ci.yml)
+
 **Карьерный ассистент для поиска работы.** Помогает соискателю сравнить требования вакансии со своим опытом, подготовить письмо и проследить за откликом до интервью или оффера.
 
 [Открыть сайт](https://applyflow-apws.onrender.com/) · [Попробовать демо](https://applyflow-apws.onrender.com/#demo) · [Кейс в PDF](public/ApplyFlow-Case.pdf) · [Посмотреть архитектуру](https://applyflow-apws.onrender.com/#architecture) · [Скачать расширение Chrome](https://applyflow-apws.onrender.com/ApplyFlow-Chrome.zip)
@@ -88,7 +90,7 @@ ApplyFlow сравнивает список навыков из карточки
 
 | Компонент | Ответственность |
 | --- | --- |
-| [Кабинет](app/desk.tsx) · React и TypeScript | Управляет профилем, фильтрами, черновиками, доской и аналитикой. |
+| [Кабинет](app/desk.tsx) · React и TypeScript | Управляет профилем, фильтрами, черновиками, доской и аналитикой. Состояние собрано в [useDesk](app/desk/state.ts), каждая вкладка лежит в отдельном файле [app/desk](app/desk/). |
 | [Предметная логика](app/model.ts) · Zod | Проверяет структуру данных, сравнивает навыки, формирует локальные черновики и строит ссылки для поиска. |
 | [Сервисы браузера](app/services.ts) · PDF.js и Fetch | Извлекают текст из PDF на устройстве, обращаются к модели и по подтверждению отправляют статус через личного Telegram-бота. |
 | [API кабинета](app/api/workspace/route.ts) · Cloudflare Workers | Проверяет пользователя Sites. При записи сравнивает версию данных, чтобы устаревшая вкладка не затёрла свежие изменения. |
@@ -132,6 +134,8 @@ npm run build:portable
 ```
 
 Последняя команда создаёт автономное демо `outputs/ApplyFlow.html`. Фоновая графика воспроизводится командой `node --experimental-strip-types scripts/ribbons.ts`.
+
+На каждый пул-реквест и после слияния в `main` GitHub Actions запускает проверку типов, линтер, тесты и сборку статического сайта.
 
 ### Расширение Chrome
 
