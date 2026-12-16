@@ -24,7 +24,7 @@ const output = await build({
       name: "presentation",
       setup(b) {
         b.onLoad(
-          { filter: /app\/(nav|page|desk|services)\.tsx?$/ },
+          { filter: /app\/(nav|page|desk|services|desk\/[\w-]+)\.tsx?$/ },
           ({ path }) => {
             const contents = read(path, "utf8")
               .replace(/const offline\s*=\s*false/, "const offline=true")
