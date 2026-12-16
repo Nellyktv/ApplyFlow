@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import serveStatic from "@fastify/static";
 import { connect } from "../../server/database.ts";
 import { makeApi } from "../../server/api.ts";
-import { resend } from "../../server/mail.ts";
+import { agentMail } from "../../server/mail.ts";
 
 const url = process.env.TEST_DATABASE_URL;
 assert.ok(url, "Set TEST_DATABASE_URL to an isolated test database.");
@@ -19,8 +19,13 @@ const password = randomBytes(16).toString("hex");
 const next = randomBytes(16).toString("hex");
 const { db, sql } = connect(url);
 // Only the test adapter talks to Mailpit. No real API key or external delivery.
-const send = resend("test-only", "app@example.test", async (_url, init) => {
-  const { from, to, subject, text } = JSON.parse(String(init?.body));
+const from = "app@example.test";
+const send = agentMail("test-only", from, async (endpoint, init) => {
+  assert.equal(
+    String(endpoint),
+    "https://api.agentmail.to/v0/inboxes/app%40example.test/messages/send",
+  );
+  const { to, subject, text } = JSON.parse(String(init?.body));
   assert.ok(to === email || to === newEmail);
   return fetch(mailpit + "/send", {
     method: "POST",

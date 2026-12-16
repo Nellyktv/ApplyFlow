@@ -4,24 +4,53 @@ export type SendMail = (message: {
   text: string;
 }) => Promise<void>;
 
+function mailTransport(
+  endpoint: string,
+  key: string,
+  request: typeof fetch,
+  from?: string,
+): SendMail {
+  return async (message) => {
+    const response = await request(endpoint, {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer " + key.trim(),
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(from ? { from, ...message } : message),
+      redirect: "error",
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!response.ok) throw Error("Mail provider rejected the request");
+  };
+}
+
 export function resend(
   key: string | undefined,
   from: string | undefined,
   request: typeof fetch = fetch,
 ): SendMail | undefined {
   if (!key?.trim() || !from?.trim()) return;
-  return async (message) => {
-    const response = await request("https://api.resend.com/emails", {
-      method: "POST",
-      headers: {
-        Authorization: "Bearer " + key.trim(),
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({ from: from.trim(), ...message }),
-      signal: AbortSignal.timeout(10000),
-    });
-    if (!response.ok) throw Error("Mail provider rejected the request");
-  };
+  return mailTransport(
+    "https://api.resend.com/emails",
+    key,
+    request,
+    from.trim(),
+  );
+}
+
+export function agentMail(
+  key: string | undefined,
+  inbox: string | undefined,
+  request: typeof fetch = fetch,
+): SendMail | undefined {
+  const address = inbox?.trim();
+  if (!key?.trim() || !address || !/^[^@\s/]+@[^@\s/]+$/.test(address)) return;
+  const endpoint =
+    "https://api.agentmail.to/v0/inboxes/" +
+    encodeURIComponent(address) +
+    "/messages/send";
+  return mailTransport(endpoint, key, request);
 }
 
 export function linkMessage(

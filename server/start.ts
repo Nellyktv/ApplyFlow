@@ -1,6 +1,6 @@
 import { resolve } from "node:path";
 import serveStatic from "@fastify/static";
-import { resend } from "./mail.ts";
+import { agentMail, resend } from "./mail.ts";
 import { makeApi } from "./api.ts";
 import { connect } from "./database.ts";
 
@@ -14,7 +14,10 @@ if (!url) throw Error("Set DATABASE_URL for the ApplyFlow server.");
 if (process.env.RENDER && !origin.startsWith("https://"))
   throw Error("Set a secure APP_ORIGIN.");
 const { db, sql } = connect(url);
-const send = resend(process.env.RESEND_API_KEY, process.env.MAIL_FROM);
+const send =
+  process.env.AGENTMAIL_API_KEY || process.env.AGENTMAIL_INBOX
+    ? agentMail(process.env.AGENTMAIL_API_KEY, process.env.AGENTMAIL_INBOX)
+    : resend(process.env.RESEND_API_KEY, process.env.MAIL_FROM);
 const app = await makeApi(db, new URL(origin).origin, send);
 await app.register(serveStatic, { root: resolve("dist/render") });
 app.addHook("onClose", async () => {
