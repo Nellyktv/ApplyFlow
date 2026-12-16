@@ -2,9 +2,9 @@
 
 **Карьерный ассистент для поиска работы.** Помогает соискателю сравнить требования вакансии со своим опытом, подготовить письмо и проследить за откликом до интервью или оффера.
 
-[Открыть сайт](https://applyflow-career.crispshore2050.chatgpt.site/) · [Попробовать демо](https://applyflow-career.crispshore2050.chatgpt.site/#demo) · [Кейс в PDF](public/ApplyFlow-Case.pdf) · [Посмотреть архитектуру](https://applyflow-career.crispshore2050.chatgpt.site/#architecture) · [Скачать расширение Chrome](https://applyflow-career.crispshore2050.chatgpt.site/ApplyFlow-Chrome.zip)
+[Открыть сайт](https://applyflow-apws.onrender.com/) · [Попробовать демо](https://applyflow-apws.onrender.com/#demo) · [Кейс в PDF](public/ApplyFlow-Case.pdf) · [Посмотреть архитектуру](https://applyflow-apws.onrender.com/#architecture) · [Скачать расширение Chrome](https://applyflow-apws.onrender.com/ApplyFlow-Chrome.zip)
 
-[![Главная страница ApplyFlow с кнопкой запуска демо и иллюстрацией кабинета](docs/screenshots/01-home.png)](https://applyflow-career.crispshore2050.chatgpt.site/#demo)
+[![Главная страница ApplyFlow с кнопкой запуска демо и иллюстрацией кабинета](docs/screenshots/01-home.png)](https://applyflow-apws.onrender.com/#demo)
 
 ## От личного бота к продукту
 
@@ -24,7 +24,7 @@
 
 ## Как посмотреть кейс за минуту
 
-1. Откройте [демо](https://applyflow-career.crispshore2050.chatgpt.site/#demo) и выберите «Продуктовый дизайнер». Можно также пройти сценарий за маркетолога, бухгалтера или разработчика.
+1. Откройте [демо](https://applyflow-apws.onrender.com/#demo) и выберите «Продуктовый дизайнер». Можно также пройти сценарий за маркетолога, бухгалтера или разработчика.
 2. В «Обзоре» откройте **Product Designer · Forma**. В резюме есть четыре из пяти навыков. Для A/B-тестов точного совпадения нет.
 3. Нажмите «Локальный черновик», отредактируйте письмо и выберите «Откликнуться в демо».
 4. В «Моих откликах» переведите Forma в «Интервью». Откройте «Аналитику», затем в карточке нажмите «Интервью» для репетиции.
@@ -81,6 +81,18 @@ ApplyFlow сравнивает список навыков из карточки
 **Границы версии.** Веб-ассистент фильтрует уже добавленные вакансии. Поиск на площадках открывается отдельной ссылкой. Для других источников доступен ручной ввод. Импорт принимает JSON с полями `title`, `company`, `text`, `skills` и `url`. Фильтр зарплаты сравнивает нижние границы без конвертации валют.
 
 Кабинет принимает файлы до 5 МБ в форматах TXT, MD и PDF с текстовым слоем до 20 страниц. Лимит профиля составляет 200 вакансий и 950 КБ. Исходный файл резюме остаётся на устройстве.
+
+## Публикация на Render
+
+[Публичный сайт](https://applyflow-apws.onrender.com/) работает как Render Static Site. После пуша в `main` Render собирает лендинг, демо, PDF и архив расширения из этого репозитория. Демо работает в браузере без входа. Кнопка «Войти» открывает [кабинет на ChatGPT Sites](https://applyflow-career.crispshore2050.chatgpt.site/?account=1). Авторизация и база D1 остаются на Sites. Изменения кабинета на Sites публикуются отдельно.
+
+Для повторной сборки выберите Node.js 22.23 и укажите каталог публикации `dist/render`. На Render установите `SKIP_INSTALL_DEPS=true`, чтобы установка выполнялась один раз. Команда сборки работает из корня репозитория.
+
+```sh
+npm ci --include=dev --include=optional --no-audit --no-fund && npm run build:render
+```
+
+Для своего экземпляра укажите адрес кабинета в метатеге `applyflow-account` в [render/index.html](render/index.html). Публичной сборке не нужны ключи API или доступ к базе.
 
 ## Запуск и проверка
 
