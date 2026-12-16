@@ -16,13 +16,15 @@ jobs:
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      TEST_DATABASE_URL: postgres://applyflow_app:ci-runtime-only@127.0.0.1:5432/applyflow_test
     services:
       mailpit:
         image: axllent/mailpit:v1.35.1
         ports:
           - "127.0.0.1:58427:8025"
       postgres:
-        image: postgres:16
+        image: postgres:17
         env:
           POSTGRES_PASSWORD: ci-only
           POSTGRES_DB: applyflow_test
@@ -43,16 +45,17 @@ jobs:
       - run: npm run typecheck
       - run: npm run lint
       - run: npm test
-      - name: Check account isolation, password recovery and version conflicts
+      - name: Bootstrap PostgreSQL and check Supabase migration history
         env:
-          TEST_DATABASE_URL: postgres://postgres:ci-only@127.0.0.1:5432/applyflow_test
+          MIGRATION_URL: postgres://postgres:ci-only@127.0.0.1:5432/applyflow_test
         run: |
-          psql "$TEST_DATABASE_URL" -v ON_ERROR_STOP=1 -f server/001.sql
-          psql "$TEST_DATABASE_URL" -v ON_ERROR_STOP=1 -f server/002.sql
-          npm run test:account
+          psql "$MIGRATION_URL" -v ON_ERROR_STOP=1 -c "CREATE ROLE applyflow_app LOGIN PASSWORD 'ci-runtime-only'"
+          npm run db:migrate -- --remote="$MIGRATION_URL" --yes
+          npm run db:status -- --remote="$MIGRATION_URL"
+          npm run --silent db:plan -- --remote="$MIGRATION_URL" --output-format json | jq -e '.upToDate and (.migrations | length == 0)'
+      - name: Check signups, recovery and version conflicts as the application role
+        run: npm run test:account
       - run: npm run build:render
       - run: npx playwright install --with-deps chromium --only-shell
       - name: Recover an account using the Mailpit inbox
-        env:
-          TEST_DATABASE_URL: postgres://postgres:ci-only@127.0.0.1:5432/applyflow_test
         run: npm run test:recovery

@@ -1,0 +1,12 @@
+{
+  "$schema": "https://supabase.com/schemas/config/v1.json",
+  "project_id": "applyflow",
+  "api": {
+    "schemas": ["public", "graphql_public"]
+  },
+  "db": {
+    "major_version": 17,
+    "migrations": { "enabled": true },
+    "seed": { "enabled": false }
+  }
+}

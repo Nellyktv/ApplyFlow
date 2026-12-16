@@ -125,8 +125,34 @@ npm ci --include=dev --include=optional --no-audit --no-fund && npm run build:re
 
 - Для Static Site каталог публикации — `dist/render`. Свою пару адресов лендинга и кабинета задайте в метатеге `applyflow-account` в [render/index.html](render/index.html).
 - Для Web Service укажите `npm run start:account`, проверку процесса `/healthz` и секрет `DATABASE_URL`. Вне Render задайте `APP_ORIGIN` равным HTTPS-адресу сервера. Маршрут `/api/ready` проверяет доступность таблицы профилей. Для пула Supabase используется [официальный корневой сертификат](https://supabase.com/docs/guides/platform/ssl-enforcement).
-- Для внешней базы примените [основную миграцию](server/001.sql) и [миграцию восстановления](server/002.sql) по порядку от администратора. Отдельной роли приложения дайте `USAGE` на схему `applyflow` и `SELECT, INSERT, UPDATE, DELETE` на две таблицы. В переменную сервера поместите строку подключения этой роли. Публичная сборка не требует секретов.
+- Перед запуском Web Service примените [миграции PostgreSQL](supabase/migrations/) от администратора. В `DATABASE_URL` сервера укажите строку подключения роли приложения. В статическую сборку она не нужна.
 - После пуша проверьте хеш коммита в Deploys каждого сервиса. Если сборка не запустилась, выберите Manual Deploy → Deploy latest commit.
+
+### Миграции PostgreSQL и Supabase
+
+Схема кабинета хранится в [supabase/migrations](supabase/migrations/). Первая миграция создаёт пользователей и сессии, вторая добавляет подтверждение почты и восстановление пароля. [Drizzle](server/schema.ts) описывает эти таблицы для TypeScript. Каталог `drizzle/` и команда `db:generate` относятся к прежнему кабинету Sites на SQLite.
+
+При первом развёртывании создайте в целевом проекте роль `applyflow_app` с правом входа и задайте пароль через защищённый канал. Если роль существует, первая миграция выдаст ей `USAGE` на схему `applyflow` и права чтения, добавления, изменения и удаления строк в двух таблицах. Схема кабинета не включена в список публичных схем Data API. Для миграций используйте отдельное подключение администратора.
+
+Команды проекта используют Supabase CLI 3.6.0. Для существующего проекта войдите через `npm run db:cli -- login`, укажите его идентификатор в `PROJECT_REF` и сверьте план перед применением.
+
+```sh
+npm run db:status -- --remote="$PROJECT_REF"
+npm run db:plan -- --remote="$PROJECT_REF"
+npm run db:migrate -- --remote="$PROJECT_REF"
+npm run db:status -- --remote="$PROJECT_REF"
+```
+
+Новое изменение оформляйте отдельным файлом через `npm run db:new -- add_feature_name`. Проверяйте его на локальной базе и включайте в коммит вместе с изменениями [схемы Drizzle](server/schema.ts). Применённые файлы оставляйте неизменными. После успешного применения `db:plan` должен вернуть пустой список. CI и запуск сервера не меняют рабочую базу.
+
+Если сеть блокирует прямое подключение к PostgreSQL, проверьте историю через Management API в режиме чтения.
+
+```sh
+npm run db:cli -- db query --remote="$PROJECT_REF" --read-only \
+  "select version, name from supabase_migrations.schema_migrations order by version"
+```
+
+Если таблицы созданы вручную и история пуста, сначала сравните структуру, индексы и права с чистой установкой. [Исправление истории миграций](https://supabase.com/docs/guides/deployment/database-migrations) подходит только для уже выполненных изменений.
 
 ### Уникальность логина и почты
 
@@ -156,8 +182,8 @@ npm ci --include=dev --include=optional --no-audit --no-fund && npm run build:re
 npm run install:ci
 createdb applyflow
 export DATABASE_URL="postgres://127.0.0.1:5432/applyflow"
-psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f server/001.sql
-psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f server/002.sql
+npm run db:migrate -- --remote="$DATABASE_URL" --yes
+npm run db:plan -- --remote="$DATABASE_URL"
 npm run build:render
 npm run start:account
 ```
@@ -173,9 +199,9 @@ npm run build:portable
 
 Последняя команда создаёт автономное демо `outputs/ApplyFlow.html`. Фоновая графика воспроизводится командой `node --experimental-strip-types scripts/ribbons.ts`.
 
-Для [браузерного теста почты](test/browser/recovery.ts) соберите сайт, примените обе миграции к отдельной базе и задайте `TEST_DATABASE_URL`. Запустите [Mailpit](https://mailpit.axllent.org/) командой `mailpit --listen 127.0.0.1:58427 --smtp 127.0.0.1:51025`. В другом терминале выполните `npx playwright install chromium` и `npm run test:recovery`. Тест поднимает локальный кабинет на порту 4179, направляет письма в API тестового ящика и открывает ссылки из полученных писем. Ключи почтовых сервисов не требуются. После проверки временный аккаунт удаляется.
+Для [браузерного теста почты](test/browser/recovery.ts) соберите сайт, примените миграции к отдельной базе и задайте `TEST_DATABASE_URL`. Запустите [Mailpit](https://mailpit.axllent.org/) командой `mailpit --listen 127.0.0.1:58427 --smtp 127.0.0.1:51025`. В другом терминале выполните `npx playwright install chromium` и `npm run test:recovery`. Тест поднимает локальный кабинет на порту 4179, направляет письма в API тестового ящика и открывает ссылки из полученных писем. Ключи почтовых сервисов не требуются. После проверки временный аккаунт удаляется.
 
-На каждый пул-реквест и после слияния в `main` GitHub Actions запускает проверку типов, линтер, модульные тесты, интеграционные тесты на временной базе PostgreSQL, сборку сайта и проверку восстановления пароля в Chromium с Mailpit.
+GitHub Actions запускает проверку типов, линтер и модульные тесты, разворачивает миграции на пустой базе PostgreSQL 17 и проверяет повторный план. Интеграционные тесты и сценарий восстановления в Chromium с Mailpit работают с правами роли приложения.
 
 ### Расширение Chrome
 

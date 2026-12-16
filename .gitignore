@@ -50,3 +50,6 @@ yarn-error.log*
 
 # Local Supabase CLI metadata
 /supabase/.temp/
+/supabase/.branches/
+/supabase/.env*
+/supabase/*.local.*

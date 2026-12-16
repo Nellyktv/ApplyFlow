@@ -9,7 +9,7 @@ test("Регистрация, изоляция, параллельные вкл�
   const url = process.env.TEST_DATABASE_URL;
   assert.ok(
     url,
-    "Use a separate test database with server/001.sql and server/002.sql applied.",
+    "Use a separate test database with supabase/migrations applied.",
   );
   const { db, sql } = connect(url);
   const origin = "https://applyflow.test";
